@@ -75,6 +75,37 @@ message SensorData {
 }
 message Ping { uint64 ts_us = 1; }
 
+// ClockProbe and ClockEcho let a receiver relate a source's clock to its own.
+// SensorData.ts_us is on the source's clock, and arrival time alone cannot say
+// how the two clocks differ: it is late by however long the frame travelled.
+// A probe and its echo bracket that travel time, so the receiver can remove it.
+//
+// The receiver sends a ClockProbe and notes when, on its own clock. The source
+// answers with a ClockEcho. With the time the echo arrives, the receiver has
+// four instants: its send, the source's receive, the source's transmit, its
+// receive. The source's clock is ahead of the receiver's by
+//   ((rx_us - send) + (tx_us - receive)) / 2,
+// known to within half of the round trip less the time the source held the
+// probe: ((receive - send) - (tx_us - rx_us)) / 2.
+//
+// Both ride the authenticated SensorLink connection, so an echo is as
+// trustworthy as the data it helps to place. A source that does not know these
+// messages ignores a probe, and the receiver falls back to arrival time and
+// claims nothing about the travel time. They are between the two ends of one
+// connection: a forwarding agent answers for its own clock only when it stamps
+// ts_us itself, never for an upstream source, and does not forward them.
+message ClockProbe {
+  // Chosen by the receiver and returned unchanged in the echo, so the receiver
+  // can pair an echo with the probe it answers. It need not be a time.
+  uint64 probe_id = 1;
+}
+message ClockEcho {
+  uint64 probe_id = 1; // from the ClockProbe this answers
+  // The source's clock, the one ts_us is on, in microseconds.
+  uint64 rx_us = 2; // when the probe arrived at the source
+  uint64 tx_us = 3; // when the source sent this echo
+}
+
 // Every message on the wire is an Envelope, so framing needs only one type.
 message Envelope {
   oneof msg {
@@ -82,5 +113,7 @@ message Envelope {
     Subscribe subscribe = 2;
     SensorData data = 3;
     Ping ping = 4;
+    ClockProbe clock_probe = 5;
+    ClockEcho clock_echo = 6;
   }
 }
