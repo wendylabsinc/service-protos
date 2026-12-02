@@ -22,6 +22,8 @@ message ConfigureLocalMeshRequest {
   optional bool ble = 5;
   optional bool ethernet = 6;
   optional bool infrastructure_wifi = 7;
+  // Wi-Fi Aware data channel. Zero selects the default, and 6 uses 2.4 GHz only.
+  optional uint32 nan_data_channel = 8;
 }
 
 message GetLocalMeshStatusRequest {}
@@ -127,6 +129,8 @@ message LocalMeshConfiguration {
   uint32 configured_tcp_peers = 7;
   bool ethernet = 8;
   bool infrastructure_wifi = 9;
+  // Presence indicates support for saving a Wi-Fi Aware data channel.
+  optional uint32 nan_data_channel = 10;
 }
 
 message LocalMeshStatus {
