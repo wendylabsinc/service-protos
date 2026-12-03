@@ -163,11 +163,17 @@ enum WendyComEspnowRate {
     WENDY_COM_ESPNOW_RATE_12_MBPS = 12;
     WENDY_COM_ESPNOW_RATE_24_MBPS = 24;
 }
+// Reservations include pending setup. Outgoing is a subset of max.
+message WendyComNetLinkLimits {
+    optional uint32 outgoing = 1;
+    optional uint32 max = 2;
+}
 message WendyComNetConfig {
     bool enabled = 1;
     bool ble = 2;
     bool infrastructure_wifi = 3;
     bool nan = 4;
+    // Legacy projections for clients predating per-carrier limits.
     uint32 max_links = 5;
     uint32 ble_links = 6;
     uint32 wifi_links = 7;
@@ -177,6 +183,11 @@ message WendyComNetConfig {
     optional uint32 espnow_channel = 11;
     optional uint32 espnow_links = 12; // Locally initiated links, including setup.
     optional WendyComEspnowRate espnow_rate = 13; // Preferred unicast ceiling. Discovery uses 1 Mbit/s.
+    // Presence in desired advertises configuration support for this carrier.
+    WendyComNetLinkLimits wifi_limits = 14;
+    WendyComNetLinkLimits ble_limits = 15;
+    WendyComNetLinkLimits espnow_limits = 16;
+    WendyComNetLinkLimits nan_limits = 17;
 }
 message WendyComNetGetParams {}
 message WendyComNetSetParams { WendyComNetConfig config = 1; }
