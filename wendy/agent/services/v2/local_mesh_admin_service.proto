@@ -25,6 +25,8 @@ message LocalMeshCarrierLimits {
   LocalMeshLinkLimits ble = 3;
   LocalMeshLinkLimits nan = 4;
   LocalMeshLinkLimits tcp = 5;
+  // Reported by Lite devices with ESP-NOW support.
+  LocalMeshLinkLimits espnow = 6;
 }
 
 message ConfigureLocalMeshRequest {
@@ -76,7 +78,7 @@ message LocalMeshPeerLink {
   string principal = 2;
   string device_id = 3;
   string mesh_address = 4;
-  // ethernet, infrastructure-wifi, tcp, nan, ble, quic, or tls-stream.
+  // ethernet, infrastructure-wifi, tcp, nan, ble, espnow, quic, or tls-stream.
   // The carrier reports this; a route metric is never used to infer transport.
   string transport = 5;
   uint32 cost = 6;
