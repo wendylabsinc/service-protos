@@ -30,6 +30,7 @@ message LocalMeshCarrierLimits {
 }
 
 message ConfigureLocalMeshRequest {
+  LocalMeshCarrierLimits limits = 10;
   // Presence means update; omitted fields preserve the saved value.
   // Master switch for joining/relaying the mesh. Carrier choices are retained
   // while disabled. Roaming and uplink sharing require participation.
@@ -40,7 +41,6 @@ message ConfigureLocalMeshRequest {
   optional bool ble = 5;
   optional bool ethernet = 6;
   optional bool infrastructure_wifi = 7;
-  LocalMeshCarrierLimits limits = 8;
 }
 
 message GetLocalMeshStatusRequest {}
@@ -137,6 +137,7 @@ message LocalMeshService {
 }
 
 message LocalMeshConfiguration {
+  LocalMeshCarrierLimits limits = 12;
   bool participate = 1;
   bool roam = 2;
   bool share_uplink = 3;
@@ -146,7 +147,6 @@ message LocalMeshConfiguration {
   uint32 configured_tcp_peers = 7;
   bool ethernet = 8;
   bool infrastructure_wifi = 9;
-  LocalMeshCarrierLimits limits = 10;
 }
 
 message LocalMeshStatus {

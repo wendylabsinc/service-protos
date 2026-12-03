@@ -188,6 +188,9 @@ message WendyComNetConfig {
     WendyComNetLinkLimits ble_limits = 15;
     WendyComNetLinkLimits espnow_limits = 16;
     WendyComNetLinkLimits nan_limits = 17;
+    // Omitted by firmware without an Ethernet mesh carrier.
+    optional bool ethernet = 18;
+    WendyComNetLinkLimits ethernet_limits = 19;
 }
 message WendyComNetGetParams {}
 message WendyComNetSetParams { WendyComNetConfig config = 1; }
