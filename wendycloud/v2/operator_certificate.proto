@@ -31,6 +31,10 @@ import "wendycloud/v2/signed_request.proto";
 //   device:shell    host shell, container exec and attach
 //   device:logs     log and telemetry streaming
 //   device:network  Wi-Fi, Bluetooth and hostname changes
+//   device:media    camera, audio, video and sensor streaming; camera
+//                   credentials and controls
+//   device:robotics ROS 2 writes and topic echo/bag, Unitree, robot arm
+//   device:data     data campaigns, recordings and episodes
 service OperatorCertificateService {
   // Gate: `certificate:request-entitled` in organization_id, plus device
   // access: the caller's entries must reach the target. ALL is issued only
