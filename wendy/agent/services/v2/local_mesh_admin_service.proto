@@ -31,6 +31,8 @@ message LocalMeshCarrierLimits {
 
 message ConfigureLocalMeshRequest {
   LocalMeshCarrierLimits limits = 10;
+  // Discover Wendy Lite relays attached to the agent over USB.
+  optional bool lite_usb = 11;
   // Presence means update; omitted fields preserve the saved value.
   // Master switch for joining/relaying the mesh. Carrier choices are retained
   // while disabled. Roaming and uplink sharing require participation.
@@ -138,6 +140,8 @@ message LocalMeshService {
 
 message LocalMeshConfiguration {
   LocalMeshCarrierLimits limits = 12;
+  // Present on agents that support saving this setting. Defaults to enabled.
+  optional bool lite_usb = 13;
   bool participate = 1;
   bool roam = 2;
   bool share_uplink = 3;
