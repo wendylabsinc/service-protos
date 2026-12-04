@@ -16,6 +16,9 @@ message WendyComProtocolVersion {
 message WendyComHandshake {
     uint32                  handshake_id = 1;
     WendyComProtocolVersion version      = 2;
+    // Device reply only. This connection supports the category-1 USB mesh
+    // stream. OPEN negotiates the stream version and current availability.
+    bool usb_mesh_supported = 3;
 }
 
 // Command parameter messages — empty ones serve as presence markers.
