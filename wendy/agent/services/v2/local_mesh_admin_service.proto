@@ -11,7 +11,28 @@ service WendyLocalMeshAdminService {
   rpc GetLocalMeshTopology(GetLocalMeshTopologyRequest) returns (LocalMeshTopology);
 }
 
+// Outgoing includes locally initiated setup and established connections.
+// Max includes reservations in both directions. An omitted field preserves
+// its saved value in a request. Status reports both effective limits.
+message LocalMeshLinkLimits {
+  optional uint32 outgoing = 1;
+  optional uint32 max = 2;
+}
+
+message LocalMeshCarrierLimits {
+  LocalMeshLinkLimits wifi = 1;
+  LocalMeshLinkLimits ethernet = 2;
+  LocalMeshLinkLimits ble = 3;
+  LocalMeshLinkLimits nan = 4;
+  LocalMeshLinkLimits tcp = 5;
+  // Reported by Lite devices with ESP-NOW support.
+  LocalMeshLinkLimits espnow = 6;
+}
+
 message ConfigureLocalMeshRequest {
+  LocalMeshCarrierLimits limits = 10;
+  // Discover Wendy Lite relays attached to the agent over USB.
+  optional bool lite_usb = 11;
   // Presence means update; omitted fields preserve the saved value.
   // Master switch for joining/relaying the mesh. Carrier choices are retained
   // while disabled. Roaming and uplink sharing require participation.
@@ -59,7 +80,7 @@ message LocalMeshPeerLink {
   string principal = 2;
   string device_id = 3;
   string mesh_address = 4;
-  // ethernet, infrastructure-wifi, tcp, nan, ble, quic, or tls-stream.
+  // ethernet, infrastructure-wifi, tcp, nan, ble, espnow, quic, or tls-stream.
   // The carrier reports this; a route metric is never used to infer transport.
   string transport = 5;
   uint32 cost = 6;
@@ -118,6 +139,9 @@ message LocalMeshService {
 }
 
 message LocalMeshConfiguration {
+  LocalMeshCarrierLimits limits = 12;
+  // Present on agents that support saving this setting. Defaults to enabled.
+  optional bool lite_usb = 13;
   bool participate = 1;
   bool roam = 2;
   bool share_uplink = 3;
