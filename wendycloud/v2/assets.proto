@@ -39,6 +39,11 @@ service AssetService {
   // Server-streamed pagination using offset/limit (matches OrganizationService)
   rpc ListAssets(ListAssetsRequest) returns (stream ListAssetsResponse);
   rpc ListAssetsByApp(ListAssetsByAppRequest) returns (stream ListAssetsByAppResponse);
+  // Every app of the organization paired with each compute device it is set to run on: what
+  // ListAssetsByApp(is_compute_device: true) answers for every app, in one read. Only pairs
+  // the caller may see: a device it may list (device:list) and an app it may read (app:read;
+  // an app outside the catalog is the device's own). Unpaginated: one pair per (app, device).
+  rpc ListAppDevices(ListAppDevicesRequest) returns (ListAppDevicesResponse);
   rpc ListAssetChildren(ListAssetChildrenRequest) returns (stream ListAssetChildrenResponse);
   rpc GetAssetLineage(GetAssetLineageRequest) returns (GetAssetLineageResponse);
   // Filter assets using JQ filter with pagination
@@ -307,6 +312,21 @@ message ListAssetsByAppResponse {
   // One asset per streamed response and total count for the full query
   Asset asset = 1;
   int32 total = 2;
+}
+
+message ListAppDevicesRequest {
+  string organization_id = 1;
+}
+
+message ListAppDevicesResponse {
+  // Ordered by app_id, then device_id.
+  repeated AppDevice app_devices = 1;
+}
+
+// One compute device an app is set to run on.
+message AppDevice {
+  string app_id = 1;
+  string device_id = 2; // the device's asset id
 }
 
 message FilterAssetsRequest {
