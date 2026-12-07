@@ -7,6 +7,10 @@ message VideoFormat {
   uint32 width = 2;
   uint32 height = 3;
   uint32 fps = 4;
+  // Nominal horizontal field of view of this lens at the advertised image
+  // size, in degrees. Zero means unknown. A stock-lens estimate is not a
+  // measured calibration and does not specify pose or lens distortion.
+  float nominal_horizontal_fov_deg = 5;
 }
 message AudioFormat {
   enum Codec { CODEC_UNSPECIFIED = 0; PCM_S16LE = 1; OPUS = 2; }
