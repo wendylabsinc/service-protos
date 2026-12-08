@@ -4,16 +4,15 @@ package wendy.agent.services.v2;
 
 option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/agentpb/v2;agentpbv2";
 
-// WendyMeshService carries running-app TCP and UDP streams on an authenticated agent
-// connection. Canonical same-tenant device and primary operator identities are
-// admitted; the current running-app ingress registry owns port authorization.
-// The first response is an empty MeshDialData acknowledging the actual admitted
-// destination connection; later responses carry data and directional half-close.
+// WendyMeshService carries published application traffic over an authenticated
+// agent connection. TCP admits same-tenant devices and primary operators.
+// UDP admits same-tenant devices. The destination confirms live application
+// port admission with an empty MeshDialData before either end sends payload.
 service WendyMeshService {
   rpc MeshDial(stream MeshDialMessage) returns (stream MeshDialData);
 }
 
-// First client message on a MeshDial stream: which local TCP port to connect.
+// Published destination port, interpreted using the opening frame type.
 message MeshDialOpen {
   uint32 port = 1;
 }
@@ -23,8 +22,8 @@ message MeshDialData {
   bool half_close = 2;
 }
 
-// Client → server framing: first message must be `open`, all subsequent
-// messages must be `data`.
+// The first message selects a port with open or open_udp. Later messages
+// carry data. Only TCP supports directional half-close.
 message MeshDialMessage {
   oneof content {
     // Opens a TCP stream.
