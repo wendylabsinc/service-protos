@@ -4,7 +4,7 @@ package wendy.agent.services.v2;
 
 option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/agentpb/v2;agentpbv2";
 
-// WendyMeshService carries running-app TCP streams on an authenticated agent
+// WendyMeshService carries running-app TCP and UDP streams on an authenticated agent
 // connection. Canonical same-tenant device and primary operator identities are
 // admitted; the current running-app ingress registry owns port authorization.
 // The first response is an empty MeshDialData acknowledging the actual admitted
@@ -27,7 +27,13 @@ message MeshDialData {
 // messages must be `data`.
 message MeshDialMessage {
   oneof content {
+    // Opens a TCP stream.
     MeshDialOpen open = 1;
     MeshDialData data = 2;
+    // Opens a UDP flow to a published UDP port. Older servers reject this
+    // unknown open before connecting. After the empty admission response,
+    // each data message carries exactly one datagram (including an empty
+    // datagram), up to 65507 bytes. Ending the RPC closes the flow.
+    MeshDialOpen open_udp = 3;
   }
 }
