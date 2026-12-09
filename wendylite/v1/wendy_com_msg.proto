@@ -349,9 +349,9 @@ message WendyComDeviceInfo {
     string target = 4;
     bool wasm_app_support = 5;
     bool native_app_support = 6;
-    // Board identifier, e.g. "esp32c6_generic" or "esp32s3_seeed_xiao_native".
-    // Empty when the board is not known, which is typically the case when
-    // wendy-lite is compiled and flashed manually.
+    // Board identifier, e.g. "seeed_xiao" or "esp32c6_devkit_c_1_n8".
+    // "custom" when the firmware was built for custom hardware, not for a
+    // known board. Empty when the board is not known.
     string board = 7;
 }
 
