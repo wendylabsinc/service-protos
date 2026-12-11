@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package wendycloud.v2;
+
+// Device-only on the Cloud API's mTLS listener. The server derives both the
+// tenant and publisher from the enrolled identity, never from the request.
+service ServiceDiscoveryService {
+  rpc SyncServices(stream SyncServicesRequest) returns (stream SyncServicesResponse);
+}
+
+message ServicePublication {
+  string app_id = 1;
+  string service_id = 2;
+  string service_type = 3; // Lowercase DNS-SD type, e.g. "_http._tcp".
+  string instance = 4;
+  uint32 port = 5; // Published TCP/UDP port. The service type selects transport.
+  // DNS-SD TXT strings contain octets and may include non-UTF-8 values.
+  // Each entry is 1–255 bytes, with up to 32 entries and 1200 bytes including
+  // one length octet per entry. An empty list represents an empty TXT record.
+  repeated bytes txt = 6;
+}
+
+message ServicePublications {
+  // Complete device-owned set of up to 64 unique (app_id, service_id) pairs.
+  // Empty withdraws the previous set. A connected publisher refreshes it before expiry.
+  repeated ServicePublication services = 1;
+}
+
+message ServiceSubscriptions {
+  // Complete union of the device's app filters, selecting up to 64 types.
+  // "*" selects all types and an empty list selects none.
+  repeated string service_types = 1;
+  // Increases whenever this connection replaces its filters.
+  uint64 revision = 2;
+}
+
+message SyncServicesRequest {
+  // The first request includes both sets, even when they are empty. Later
+  // presence of either field replaces that entire set. Absence keeps it.
+  ServicePublications publications = 1;
+  ServiceSubscriptions subscriptions = 2;
+}
+
+message DiscoveredAppService {
+  string device_id = 1; // UUID of the authenticated publisher in this tenant.
+  ServicePublication service = 2;
+  int64 expires_at_unix_millis = 3; // Cloud's admitted publication lease.
+}
+
+message ServiceDiscoveryKey {
+  string device_id = 1;
+  string app_id = 2;
+  string service_id = 3;
+}
+
+message ServicePublisherLease {
+  string device_id = 1;
+  // Replaces the expiry of every retained service from this publisher.
+  int64 expires_at_unix_millis = 2;
+}
+
+message ServiceDiscoveryDelta {
+  // Upserts replace records keyed by (device_id, app_id, service_id).
+  repeated DiscoveredAppService upserts = 1;
+  repeated ServiceDiscoveryKey removals = 2;
+  // Apply leases to retained records before applying removals and upserts.
+  repeated ServicePublisherLease leases = 3;
+}
+
+message SyncServicesResponse {
+  uint64 subscription_revision = 1;
+  // Without delta this is the complete authorized view. An empty snapshot
+  // clears the cache. More than 1024 matches or a snapshot over 1 MiB ends
+  // the RPC with RESOURCE_EXHAUSTED.
+  repeated DiscoveredAppService services = 2;
+  // Applies to the previous view sent on this stream for the same
+  // subscription revision. The first response is a snapshot. Cloud may
+  // coalesce intermediate changes or send another snapshot.
+  ServiceDiscoveryDelta delta = 3;
+  // Starts at 1 for each subscription revision and increments for every
+  // response. A delta's base is view_sequence - 1. A client missing a base
+  // must resync.
+  uint64 view_sequence = 4;
+}

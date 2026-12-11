@@ -134,6 +134,9 @@ enum BindingScopeType {
   // ref = the App.id. Only app-kind roles bind here. A binding goes when its
   // app is deleted.
   BINDING_SCOPE_TYPE_APP = 5;
+  // ref = the lowercase DNS-SD service type, such as _http._tcp.
+  // Applies only to Cloud service discovery permissions.
+  BINDING_SCOPE_TYPE_SERVICE_TYPE = 6;
 }
 
 enum BindingEffect {
