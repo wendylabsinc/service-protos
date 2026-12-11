@@ -181,6 +181,30 @@ message Binding {
   // backfill or the system, or when the creator's account is gone.
   string created_by = 7;
   google.protobuf.Timestamp created_at = 8;
+  // How the binding came to be (WDY-4559). Output only.
+  BindingOrigin origin = 9;
+}
+
+// How a binding came to be (WDY-4559).
+enum BindingOrigin {
+  // Not recorded: written before origins were, and not derivable since.
+  BINDING_ORIGIN_UNSPECIFIED = 0;
+  // A person granted it (CreateBinding); created_by names them.
+  BINDING_ORIGIN_GRANTED = 1;
+  // On joining: the role the member joined with, or the organization's
+  // default for new members.
+  BINDING_ORIGIN_JOINED = 2;
+  // The access-bindings upgrade (WDY-4052) wrote it from the roles, teams and
+  // realm-group mappings before it.
+  BINDING_ORIGIN_UPGRADE = 3;
+  // Creating the app bound its creator App owner on it.
+  BINDING_ORIGIN_APP_CREATED = 4;
+  // Enrolling or creating the device bound the enroller on it.
+  BINDING_ORIGIN_DEVICE_ENROLLED = 5;
+  // Ownership: the Owner binding (creating the organization, or a transfer),
+  // the Device manager every Owner holds, and the Member binding a transfer
+  // gives the previous Owner.
+  BINDING_ORIGIN_OWNERSHIP = 6;
 }
 
 message ListBindingsRequest {

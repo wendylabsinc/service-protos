@@ -80,6 +80,20 @@ message Permission {
   string description = 4;
   // Reserved for platform roles; never in a tenant ceiling or tenant role.
   bool platform_only = 5;
+  // Where the permission applies, and so which RoleKind may hold it (WDY-4559).
+  PermissionTarget target = 6;
+}
+
+// Where a permission applies (WDY-4559).
+enum PermissionTarget {
+  PERMISSION_TARGET_UNSPECIFIED = 0;
+  // The organization itself; held by organization roles.
+  PERMISSION_TARGET_ORGANIZATION = 1;
+  // A device: checked on the device, held by device roles only.
+  PERMISSION_TARGET_DEVICE = 2;
+  // An app: checked on the app, held by app roles and by organization roles
+  // (which apply it to every app).
+  PERMISSION_TARGET_APP = 3;
 }
 
 message Role {
