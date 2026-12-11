@@ -278,6 +278,25 @@ message GrantedPermission {
 message GetEffectivePermissionsResponse {
   // One entry per permission, ordered by permission.
   repeated GrantedPermission permissions = 1;
+  // Whether the user's identity-provider (realm) group grants are counted.
+  RealmGroupsEvaluation realm_groups = 2;
+  // EVALUATED for a user other than the caller: the latest sign-in to cloud
+  // the record holds for them in this organization, the time their realm
+  // groups are known as of. Unset otherwise, or when no sign-in carried a
+  // realm group.
+  google.protobuf.Timestamp realm_groups_as_of = 3;
+}
+
+enum RealmGroupsEvaluation {
+  REALM_GROUPS_EVALUATION_UNSPECIFIED = 0;
+  // Counted. The caller's own read uses their token's groups. Another user's
+  // uses cloud's record of their groups (as of realm_groups_as_of), kept
+  // current by wendy-auth's removal events; served only where those events
+  // are confirmed live. A principal that is not a user has none to count.
+  REALM_GROUPS_EVALUATION_EVALUATED = 1;
+  // Not counted: another user's realm groups cannot be known here (removal
+  // events not confirmed live). What their groups grant or deny is absent.
+  REALM_GROUPS_EVALUATION_UNKNOWN = 2;
 }
 
 message ListRoleHoldersRequest {
