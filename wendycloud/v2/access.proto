@@ -181,6 +181,30 @@ message Binding {
   // backfill or the system, or when the creator's account is gone.
   string created_by = 7;
   google.protobuf.Timestamp created_at = 8;
+  // How the binding came to be (WDY-4559). Output only.
+  BindingOrigin origin = 9;
+}
+
+// How a binding came to be (WDY-4559).
+enum BindingOrigin {
+  // Not recorded: written before origins were, and not derivable since.
+  BINDING_ORIGIN_UNSPECIFIED = 0;
+  // A person granted it (CreateBinding); created_by names them.
+  BINDING_ORIGIN_GRANTED = 1;
+  // On joining: the role the member joined with, or the organization's
+  // default for new members.
+  BINDING_ORIGIN_JOINED = 2;
+  // The access-bindings upgrade (WDY-4052) wrote it from the roles, teams and
+  // realm-group mappings before it.
+  BINDING_ORIGIN_UPGRADE = 3;
+  // Creating the app bound its creator App owner on it.
+  BINDING_ORIGIN_APP_CREATED = 4;
+  // Enrolling or creating the device bound the enroller on it.
+  BINDING_ORIGIN_DEVICE_ENROLLED = 5;
+  // Ownership: the Owner binding (creating the organization, or a transfer),
+  // the Device manager every Owner holds, and the Member binding a transfer
+  // gives the previous Owner.
+  BINDING_ORIGIN_OWNERSHIP = 6;
 }
 
 message ListBindingsRequest {
@@ -254,6 +278,25 @@ message GrantedPermission {
 message GetEffectivePermissionsResponse {
   // One entry per permission, ordered by permission.
   repeated GrantedPermission permissions = 1;
+  // Whether the user's identity-provider (realm) group grants are counted.
+  RealmGroupsEvaluation realm_groups = 2;
+  // EVALUATED for a user other than the caller: the latest sign-in to cloud
+  // the record holds for them in this organization, the time their realm
+  // groups are known as of. Unset otherwise, or when no sign-in carried a
+  // realm group.
+  google.protobuf.Timestamp realm_groups_as_of = 3;
+}
+
+enum RealmGroupsEvaluation {
+  REALM_GROUPS_EVALUATION_UNSPECIFIED = 0;
+  // Counted. The caller's own read uses their token's groups. Another user's
+  // uses cloud's record of their groups (as of realm_groups_as_of), kept
+  // current by wendy-auth's removal events; served only where those events
+  // are confirmed live. A principal that is not a user has none to count.
+  REALM_GROUPS_EVALUATION_EVALUATED = 1;
+  // Not counted: another user's realm groups cannot be known here (removal
+  // events not confirmed live). What their groups grant or deny is absent.
+  REALM_GROUPS_EVALUATION_UNKNOWN = 2;
 }
 
 message ListRoleHoldersRequest {
