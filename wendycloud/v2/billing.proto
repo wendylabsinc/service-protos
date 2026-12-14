@@ -7,7 +7,8 @@ import "google/protobuf/timestamp.proto";
 // Cloud owns BillingService. Its definitions are shared with its clients.
 //
 // Reads only (WDY-3569). Nothing is billed yet: the plan names are mock tiers, no field states an
-// included quantity, a seat count or a limit, and there are no invoices. Two subscriptions, Cloud
+// included quantity or a seat count, and there are no invoices. Usage carries the tenant's limit
+// where Wendy staff set one (WDY-4587). Two subscriptions, Cloud
 // and BI, kept separate. The manage call (a Stripe-hosted portal session, billing:manage) arrives
 // with WDY-2521; enabling and disabling BI with WDY-3570.
 service BillingService {
@@ -34,7 +35,8 @@ message Subscription {
   google.protobuf.Timestamp renews_at = 3;
   // Unset until a billing period exists.
   optional BillingInterval billed = 4;
-  // Counts as of now, with no limit attached. Empty when cloud cannot count the product's usage.
+  // Usage as of now, each with its limit when one is set. Empty when cloud cannot count the
+  // product's usage.
   repeated Usage usage = 5;
 }
 
@@ -57,15 +59,32 @@ enum BillingInterval {
 
 message Usage {
   UsageMetric metric = 1;
+  // The usage for count metrics. 0 for USAGE_METRIC_REGISTRY_STORAGE_BYTES: read used.
   uint32 count = 2;
+  // The usage in the metric's unit (bytes for REGISTRY_STORAGE_BYTES). Filled for every metric by a
+  // server that fills limit; for count metrics it equals count.
+  uint64 used = 3;
+  // The tenant's limit for this metric (WDY-4587). Unset = unlimited. At the limit, adding is
+  // refused; for registry storage, uploads are refused and pulls keep working.
+  optional uint64 limit = 4;
 }
 
 enum UsageMetric {
   USAGE_METRIC_UNSPECIFIED = 0;
-  // Compute devices in the organization.
+  // Compute devices in the organization: every enrolled device, online or not.
   USAGE_METRIC_DEVICES = 1;
-  // Organization memberships.
+  // Organization memberships. Superseded by USAGE_METRIC_USERS, which carries the users limit.
   USAGE_METRIC_MEMBERS = 2;
+  // Active human members plus pending invitations, as wendy-auth counts them (Owner and external
+  // members count, suspended do not). Service accounts are not users.
+  USAGE_METRIC_USERS = 3;
+  // The organization's service accounts.
+  USAGE_METRIC_SERVICE_ACCOUNTS = 4;
+  // Sites in the organization.
+  USAGE_METRIC_SITES = 5;
+  // Stored (encrypted) bytes of every blob of every kept release in the private app registry, a
+  // blob shared by several releases counted once. Read Usage.used, not count.
+  USAGE_METRIC_REGISTRY_STORAGE_BYTES = 6;
 }
 
 message ListInvoicesRequest {
