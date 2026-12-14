@@ -12,12 +12,24 @@ service WendyDriverService {
     // on /data, and apply. Streams Progress, then Completed or Failed.
     rpc InstallDriver(stream InstallDriverRequest) returns (stream DriverApplyResponse);
 
-    // Remove a driver add-on and re-apply the remaining set. Streams progress.
+    // Remove a driver add-on and re-apply the remaining set. Also turns off the
+    // image's bundled copy of that name, now and in later images, until
+    // EnableBuiltinDriver or an install (not stage_only) clears it. Succeeds for a
+    // name whose only copy is the bundled one. Streams progress.
     rpc RemoveDriver(RemoveDriverRequest) returns (stream DriverApplyResponse);
 
-    // Report installed (declared) drivers plus realized state (merged extensions,
-    // loaded modules) for the running OS/kernel.
+    // Report installed (declared) drivers, the add-ons bundled in the OS image
+    // (builtin_drivers), and realized state (merged extensions, loaded modules)
+    // for the running OS/kernel.
     rpc ListDrivers(ListDriversRequest) returns (ListDriversResponse);
+
+    // Turn a bundled add-on back on after RemoveDriver turned it off. No download.
+    // Deletes every /data copy of the name on all kernels, including a rebuild
+    // staged for a pending OS update, so the bundled one wins. Failed if the image
+    // bundles no add-on of that name; with no matching hardware it succeeds and
+    // the add-on stays dormant. Streams Progress, then Completed or Failed.
+    // `drivers install <name>` uses it for a bundled add-on.
+    rpc EnableBuiltinDriver(EnableBuiltinDriverRequest) returns (stream DriverApplyResponse);
 }
 
 message InstallDriverRequest {
@@ -99,6 +111,36 @@ message ListDriversResponse {
     // Realized state, read live from the device.
     repeated string merged_extensions = 4;  // `systemd-sysext list`
     repeated string loaded_modules = 5;      // /proc/modules
+
+    // Add-ons shipped in the OS image. Never listed in installed; a /data copy of
+    // the same name is listed there and takes precedence.
+    repeated BuiltinDriver builtin_drivers = 6;
+}
+
+// A driver add-on bundled in the OS image; dormant until hardware it targets is
+// present.
+message BuiltinDriver {
+    string name = 1;
+    string version = 2;
+    string kernel_version = 3;
+    // False after RemoveDriver turned it off, until EnableBuiltinDriver or an
+    // InstallDriver of the same name (not stage_only) clears that.
+    bool enabled = 4;
+    // A device this add-on targets is present (today a PCI ID from the image's
+    // sidecar).
+    bool hardware_present = 5;
+    // This bundled copy is the one loaded: enabled, not shadowed by a /data copy
+    // of the same name, payload active and its modules loaded.
+    bool active = 6;
+    // A /data copy of the same name shadows the bundled one (any kernel bucket the
+    // boot script prefers: running kernel, any, or the legacy flat layout), so the
+    // /data copy is used instead.
+    bool overridden = 7;
+}
+
+message EnableBuiltinDriverRequest {
+    // EXTENSION_NAME, same rules as DriverSpec.name.
+    string name = 1;
 }
 
 message InstalledDriver {
