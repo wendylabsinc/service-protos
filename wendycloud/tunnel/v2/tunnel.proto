@@ -192,7 +192,26 @@ message TunnelPrincipalRequestBody {
   // not a second replay nonce; pki-core replay enforcement uses only the
   // signed descriptor nonce.
   bytes request_id = 4;
-  reserved 5 to 15;
+  // How the caller will use the TCP stream (WDY-4586). The caller sets it;
+  // Cloud copies it unchanged into DialInstruction.tcp_session_mode.
+  // Unspecified (field omitted) means RAW, which is what a caller that
+  // predates this field gets. Cloud refuses MUX for a service that cannot mux,
+  // and refuses a value it does not know. DATAGRAM requires it unspecified.
+  // It is covered by body_sha256, and every ingress drops unknown fields and
+  // then rejects the body as non-canonical, so a caller sends a nonzero value
+  // only once Cloud and pki-core that know field 5 are live on prod.
+  TcpSessionMode tcp_session_mode = 5;
+  reserved 6 to 15;
+}
+
+// What the bytes of a TCP tunnel session carry.
+enum TcpSessionMode {
+  // Absent: treated as RAW.
+  TCP_SESSION_MODE_UNSPECIFIED = 0;
+  // One raw byte stream to the dialed service.
+  TCP_SESSION_MODE_RAW = 1;
+  // The caller runs a stream multiplexer over the session.
+  TCP_SESSION_MODE_MUX = 2;
 }
 
 message RequestTunnelRequest {
@@ -302,7 +321,14 @@ message DialInstruction {
   // values later in TunnelDatagram and never learns a port.
   repeated AuthorizedDatagramDestination authorized_datagram_destinations = 7;
 
-  reserved 8 to 14;
+  // Cloud sets it, copied from the attested
+  // TunnelPrincipalRequestBody.tcp_session_mode; the agent never takes it from
+  // the caller. Unspecified means RAW. Cloud refuses MUX for a service that
+  // cannot mux before sealing. The agent refuses (does not dial) a value it
+  // does not know, and DATAGRAM requires it unspecified.
+  TcpSessionMode tcp_session_mode = 8;
+
+  reserved 9 to 14;
 
   // Final field in canonical order. Cloud fills this with cryptographically
   // random bytes so the complete canonical DialInstruction serialization is
