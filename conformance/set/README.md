@@ -326,7 +326,9 @@ or feature switches of <tenant> changed". **Transmitter = wendy-auth, receiver =
   its mirror from that answer, applying it only when its `as_of_unix_micros` is newer than the one it
   holds. It must not raise, lower, switch or change anything from the SET content itself. Replays,
   reordering and duplicates are therefore harmless (the newest read wins), so the event is not ordered.
-- A receiver that does not know the type acks it and ignores it; unknown or never-provisioned tenant:
+- A receiver that does not know the type does **not** ack it: today's cloud refuses a system-signed
+  SET of an unknown lifecycle type with `INVALID_ARGUMENT`, and wendy-auth dead-letters it. Emission
+  therefore stays off until cloud handles the type (below). Unknown or never-provisioned tenant:
   `accepted=true`, no change. The read is advertised through `GetCapabilities`; a caller that does not
   see it there does not call it.
 - **Emission is off by default** in wendy-auth (`WENDY_AUTH_SET_ENTITLEMENTS_CHANGED`) and is switched

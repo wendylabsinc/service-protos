@@ -69,8 +69,10 @@ service SecurityEventService {
   // system-realm issuer, bare tenant sub_id, the same bidirectional binding. Body:
   // event_timestamp and reason_admin (audit text, never dispatched on). It grants, removes and
   // changes NOTHING by itself: the receiver re-reads the tenant through
-  // AuthFabric.GetTenantEntitlements and converges its mirror from that answer. A receiver that
-  // does not know the type acks it and ignores it. See conformance/set/README.md.
+  // AuthFabric.GetTenantEntitlements and converges its mirror from that answer. Today's cloud
+  // refuses a system-signed SET of a lifecycle type it does not know (INVALID_ARGUMENT) and
+  // wendy-auth dead-letters it, so emission stays off until cloud handles this type. See
+  // conformance/set/README.md.
   rpc PushSecurityEvent(Envelope) returns (PushSecurityEventAck);
 }
 
