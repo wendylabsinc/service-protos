@@ -62,6 +62,15 @@ service SecurityEventService {
   // increasing per (tenant, sub, group) in commit order). It removes and never grants: a
   // group is added only from the member's own verified token issued after the last removal
   // (iat greater than that removal's event_timestamp). See conformance/set/README.md.
+  //
+  // Entitlements refresh hint (WDY-4587, event-type
+  // https://schemas.wendy.sh/secevent/entitlements-changed): "the limits or switches of
+  // <tenant> changed". Transmitter wendy-auth, receiver cloud only. A tenant-lifecycle type:
+  // system-realm issuer, bare tenant sub_id, the same bidirectional binding. Body:
+  // event_timestamp and reason_admin (audit text, never dispatched on). It grants, removes and
+  // changes NOTHING by itself: the receiver re-reads the tenant through
+  // AuthFabric.GetTenantEntitlements and converges its mirror from that answer. A receiver that
+  // does not know the type acks it and ignores it. See conformance/set/README.md.
   rpc PushSecurityEvent(Envelope) returns (PushSecurityEventAck);
 }
 

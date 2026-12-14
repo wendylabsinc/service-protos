@@ -311,6 +311,35 @@ Event-type `https://schemas.wendy.sh/secevent/group-membership-removed`, a Wendy
 Pending: the bytes for these two vectors come from wendy-auth and are not in
 `set-vectors-v1.json` yet.
 
+## Entitlements refresh hint (WDY-4587)
+
+Event-type `https://schemas.wendy.sh/secevent/entitlements-changed`, a Wendy-minted type: "the limits
+or feature switches of <tenant> changed". **Transmitter = wendy-auth, receiver = cloud only.**
+
+- **A tenant-lifecycle type** (the tenant is the subject, Wendy staff set the values): issuer = the
+  `system` realm, subject = the bare tenant `sub_id` `spiffe://wendy.sh/tenant/<tenant_uuid>`, no
+  `iss_sub`. The bidirectional binding above holds: one signed by a tenant realm is rejected.
+- **Body** = `event_timestamp` and `reason_admin` only. `reason_admin` is audit text; a receiver
+  never dispatches on it.
+- **It carries no state and grants nothing.** The receiver dedups on `jti`, then re-reads the tenant
+  through `wendyauth.v1.AuthFabric/GetTenantEntitlements` (`tenant_uuid` from `sub_id`) and converges
+  its mirror from that answer, applying it only when its `as_of_unix_micros` is newer than the one it
+  holds. It must not raise, lower, switch or change anything from the SET content itself. Replays,
+  reordering and duplicates are therefore harmless (the newest read wins), so the event is not ordered.
+- A receiver that does not know the type acks it and ignores it; unknown or never-provisioned tenant:
+  `accepted=true`, no change. The read is advertised through `GetCapabilities`; a caller that does not
+  see it there does not call it.
+- **Emission is off by default** in wendy-auth (`WENDY_AUTH_SET_ENTITLEMENTS_CHANGED`) and is switched
+  on once cloud on that environment handles the hint.
+
+| vector | iss | expect |
+|---|---|---|
+| `cloud-entitlements-changed-sub-id` | system | accept |
+| `cloud-entitlements-changed-wrong-issuer-reject` | tenant realm | reject |
+
+Pending: the bytes for these two vectors come from wendy-auth and are not in
+`set-vectors-v1.json` yet.
+
 ## Coverage (v1)
 
 | name | what it pins |
@@ -337,6 +366,8 @@ Pending: the bytes for these two vectors come from wendy-auth and are not in
 | `pki-tenant-disabled-sub-id` | tenant-disabled, system-realm iss, tenant sub_id, pki aud (accept) |
 | `pki-tenant-enabled-sub-id` | tenant-enabled, system-realm iss, tenant sub_id, pki aud (accept) |
 | `pki-tenant-disabled-wrong-issuer-reject` | tenant-disabled signed by a tenant realm — MUST reject |
+| `cloud-entitlements-changed-sub-id` | entitlements-changed refresh hint, system-realm iss, tenant sub_id, cloud aud (accept). Pending: bytes from wendy-auth |
+| `cloud-entitlements-changed-wrong-issuer-reject` | entitlements-changed signed by a tenant realm — MUST reject. Pending: bytes from wendy-auth |
 
 ## Notes / limitations
 

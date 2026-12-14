@@ -27,6 +27,15 @@ service AuthFabric {
   // Cloud-runtime only. Malformed, unknown and out-of-scope tenants are PERMISSION_DENIED.
   // The system realm is never readable. No member or credential data is returned.
   rpc ListRealmGroups(ListRealmGroupsRequest) returns (ListRealmGroupsResponse);
+
+  // Tenant limits and feature switches (WDY-4587): what Wendy staff set for ONE tenant, addressed by
+  // tenant_uuid, plus the usage only wendy-auth can count. Cloud calls it on an entitlements-changed
+  // hint, for backfill and for its periodic reconcile, keeps a mirror and enforces from that mirror
+  // (no call per request). Read-only. An unknown, out-of-scope or malformed tenant_uuid is refused
+  // with PERMISSION_DENIED and a generic message. A tenant nobody set anything for answers with every
+  // limit and switch unset: unlimited and on.
+  // Advertised through GetCapabilities; a caller that does not see it there must not call it.
+  rpc GetTenantEntitlements(GetTenantEntitlementsRequest) returns (GetTenantEntitlementsResponse);
 }
 
 message GetCapabilitiesRequest {
@@ -101,6 +110,48 @@ message RealmGroup {
   string description = 3;
   RealmGroupSource source = 4;
   string connection_name = 5; // optional display name for a federated source
+}
+
+message GetTenantEntitlementsRequest {
+  string correlation_id = 1;        // threaded end-to-end
+  string tenant_uuid    = 2;        // the realm's immutable tenant UUID
+}
+
+message GetTenantEntitlementsResponse {
+  TenantLimits    limits            = 1;
+  TenantSwitches  switches          = 2;
+  TenantAuthUsage usage             = 3;
+  int64           as_of_unix_micros = 4; // auth DB time the read started; apply only if newer
+}
+
+// Each limit: unset = unlimited. 0 = nothing more may be added. At the limit, adding is refused;
+// nothing that already exists is removed when a limit is lowered below the usage.
+message TenantLimits {
+  optional uint32 users                  = 1; // counted by wendy-auth: TenantAuthUsage.users
+  optional uint32 service_accounts       = 2; // counted by wendy-auth: TenantAuthUsage.service_accounts
+  optional uint32 devices                = 3; // counted by cloud: every enrolled device, online or not
+  optional uint32 sites                  = 4; // counted by cloud
+  // Counted by cloud: stored (encrypted) bytes of every blob of every kept release, a blob shared
+  // by several releases once. At the limit an upload is refused; pulls keep working.
+  optional uint64 registry_storage_bytes = 5;
+}
+
+// Each switch: unset = on (same as true). false = switched off: new use is blocked, data is kept,
+// running sessions end at their normal expiry, and switching back on restores use. Nothing else
+// is switchable.
+message TenantSwitches {
+  optional bool private_app_registry = 1; // Wendy-hosted registry: off blocks uploads; pulls keep working
+  optional bool wendy_tunnel         = 2; // cloud tunnel and STUN/TURN
+  optional bool wendy_net            = 3; // mesh
+  optional bool wendy_data           = 4; // telemetry and data ingest
+}
+
+// The usage wendy-auth counts, as of as_of_unix_micros.
+message TenantAuthUsage {
+  // Active human members plus pending invitations. The Owner and external (guest) members count;
+  // suspended members do not; a federated user counts once signed in.
+  uint32 users            = 1;
+  uint32 service_accounts = 2; // active tenant service accounts; their own limit, never in users
 }
 
 enum RealmMemberStatus {
