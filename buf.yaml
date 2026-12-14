@@ -79,3 +79,11 @@ lint:
 breaking:
   use:
     - FILE
+  ignore_only:
+    RESERVED_MESSAGE_NO_DELETE:
+      # ONE-OFF for WDY-4586, remove right after that PR merges. tcp_session_mode
+      # takes field 5 of TunnelPrincipalRequestBody and field 8 of DialInstruction,
+      # numbers the contract set aside for future fields and never used in any
+      # revision. DialInstruction's padding (15) must stay its last field, so a
+      # new field can only come from the reserved range below it.
+      - wendycloud/tunnel/v2/tunnel.proto
