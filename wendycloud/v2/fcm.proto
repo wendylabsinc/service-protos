@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package wendycloud.v2;
+
+// Push registration for Android apps through Firebase Cloud Messaging. The recipient is the
+// authenticated caller; a request names no user.
+service FCMService {
+  rpc RegisterInstallation(FCMRegisterInstallationRequest) returns (FCMRegisterInstallationResponse);
+  rpc UnregisterInstallation(FCMUnregisterInstallationRequest) returns (FCMUnregisterInstallationResponse);
+}
+
+message FCMRegisterInstallationRequest {
+  // Firebase installation ID (FID) of this app installation, as the Firebase SDK reports it.
+  string installation_id = 1;
+  // Android application id of the calling app, for example "dev.wendy.ccr". Cloud accepts a fixed list.
+  string package_name = 2;
+}
+
+message FCMRegisterInstallationResponse {
+  bool success = 1;
+}
+
+message FCMUnregisterInstallationRequest {
+  string installation_id = 1;
+  string package_name = 2;
+}
+
+message FCMUnregisterInstallationResponse {
+  bool success = 1;
+}
