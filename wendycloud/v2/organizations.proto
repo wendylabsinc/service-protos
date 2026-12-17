@@ -233,6 +233,19 @@ message ListMembersRequest {
 
 message ListMembersResponse {
   repeated OrganizationMember members = 1;
+  // Active people in this organization's Wendy Auth realm who have yet to sign in
+  // to Cloud. Only returned to members with user:read here. Empty on older servers
+  // or when the directory is unavailable. First sign-in moves the person to members.
+  repeated MemberAwaitingSignIn awaiting_sign_in = 2;
+}
+
+// Read-only profile without a Cloud user ID, membership, role, dates or device count.
+message MemberAwaitingSignIn {
+  // Wendy Auth subject under the requested organization's issuer.
+  string subject = 1;
+  // Empty when the corresponding profile value is unavailable.
+  string name = 2;
+  string email = 3;
 }
 
 message EmailWithRole {
