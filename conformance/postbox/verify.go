@@ -9,8 +9,10 @@ package main
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/mldsa"
 	"crypto/sha256"
+	_ "crypto/sha512" // registers crypto.SHA512
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base64"
@@ -38,6 +40,13 @@ var (
 		2592: {2, 16, 840, 1, 101, 3, 4, 3, 19},
 	}
 	jwsAlgs = map[int]string{1312: "ML-DSA-44", 1952: "ML-DSA-65", 2592: "ML-DSA-87"}
+	// The token's signed-attribute digests, by digestAlgorithm OID: SHA-256
+	// (what pki-core signs today) and SHA-512 (RFC 9882 Table 1, WDY-4610).
+	// Both stay accepted so earlier tokens remain verifiable.
+	attrDigests = map[string]crypto.Hash{
+		"2.16.840.1.101.3.4.2.1": crypto.SHA256,
+		"2.16.840.1.101.3.4.2.3": crypto.SHA512,
+	}
 )
 
 type refusal struct{ code, why string }
@@ -321,9 +330,11 @@ func verifyToken(der, body []byte, jwsChain []*x509.Certificate, p params) (time
 		return time.Time{}, refuse("timestamp", "signature algorithm does not match the signer key")
 	}
 
-	// Signed attributes: content-type TSTInfo, message-digest = SHA-256(TSTInfo).
-	if !si.DigestAlgorithm.Algorithm.Equal(oidSHA256) || len(si.SignedAttrs.FullBytes) == 0 {
-		return time.Time{}, refuse("timestamp", "want SHA-256 signed attributes")
+	// Signed attributes: content-type TSTInfo, message-digest = H(TSTInfo),
+	// H the digestAlgorithm's hash.
+	digest, ok := attrDigests[si.DigestAlgorithm.Algorithm.String()]
+	if !ok || len(si.SignedAttrs.FullBytes) == 0 {
+		return time.Time{}, refuse("timestamp", "want SHA-256 or SHA-512 signed attributes")
 	}
 	var ct asn1.ObjectIdentifier
 	var md []byte
@@ -343,8 +354,9 @@ func verifyToken(der, body []byte, jwsChain []*x509.Certificate, p params) (time
 			asn1.Unmarshal(at.Value.Bytes, &md)
 		}
 	}
-	sum := sha256.Sum256(sd.EncapContentInfo.EContent)
-	if !ct.Equal(oidTSTInfo) || !bytes.Equal(md, sum[:]) {
+	dh := digest.New()
+	dh.Write(sd.EncapContentInfo.EContent)
+	if !ct.Equal(oidTSTInfo) || !bytes.Equal(md, dh.Sum(nil)) {
 		return time.Time{}, refuse("timestamp", "signed attributes do not bind the TSTInfo")
 	}
 	// ML-DSA over the signed attributes re-tagged as a SET (RFC 5652 §5.4).

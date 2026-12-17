@@ -49,10 +49,14 @@ The token is a granted `TimeStampResp`. Its `MessageImprint` = SHA-256 over
 the exact body bytes. The CMS SignedData is attached (it carries the TSTInfo)
 and embeds the TSA signer leaf only. The TSA signer leaf has the critical
 `id-kp-timeStamping` EKU and sits under the same TSA Intermediate. The signed
-attributes are content-type, message-digest (SHA-256 of the TSTInfo),
-signing-time and signingCertificateV2. With an ML-DSA TSA signer, the
+attributes are content-type, message-digest (the TSTInfo's hash under the
+SignerInfo `digestAlgorithm`), signing-time and signingCertificateV2. That
+digest is SHA-512 (RFC 9882 Table 1), or SHA-256 as pki-core signs today.
+pki-core moves ML-DSA tokens to SHA-512 only after readers accept both (WDY-4610;
+WDY-4449 reverted the first attempt). Readers accept both indefinitely, so older tokens stay
+verifiable. With an ML-DSA TSA signer, the
 signature is pure ML-DSA over the DER SET of those attributes (RFC 5652 §5.4).
-With ECDSA, it signs their hash.
+With ECDSA, it signs their hash under the `digestAlgorithm`.
 
 ## Verification order
 
@@ -67,7 +71,7 @@ them.
 | 2 | Authorship. Parse the JWS (`crit` and `kid` refused). Chain `x5c[0]` to the **pinned platform root**, with `x5c[1:]` as candidate intermediates, at the device's trusted now. Check that `alg` matches the leaf key, then verify the signature. | `signature` |
 | 2b | The leaf must carry the checkpoint-signer EKU. A valid TSA signer cert is refused here. | `signer_role` |
 | 3 | The JWS payload must equal the `body` bytes. | `signature_body_mismatch` |
-| 4 | The token, checked only after authorship: status granted, exactly one SignerInfo, and the signer is the embedded cert that SignerInfo names (never a list position). The signature algorithm must match the signer key. content-type = id-ct-TSTInfo and message-digest = SHA-256(TSTInfo); then verify the CMS signature. Chain the signer to the pinned root at the TSTInfo's `genTime`, with EKU id-kp-timeStamping. Candidate intermediates are the JWS's `x5c[1:]` plus the token's other certs, because the token embeds no intermediate. | `timestamp` |
+| 4 | The token, checked only after authorship: status granted, exactly one SignerInfo, and the signer is the embedded cert that SignerInfo names (never a list position). The signature algorithm must match the signer key. `digestAlgorithm` is SHA-256 or SHA-512, nothing else; content-type = id-ct-TSTInfo and message-digest = that hash of the TSTInfo; then verify the CMS signature. Chain the signer to the pinned root at the TSTInfo's `genTime`, with EKU id-kp-timeStamping. Candidate intermediates are the JWS's `x5c[1:]` plus the token's other certs, because the token embeds no intermediate. | `timestamp` |
 | 4b | `MessageImprint` = SHA-256(body bytes). | `imprint_mismatch` |
 | 5 | Decode the body with exact member names. Refuse `v` other than 1, an unknown, duplicate or case-folded member (pki-core `exactjson.UnmarshalStrict`), or a malformed member. pki-core always emits all seven members; refuse a body missing one (pki-core itself would read a missing `target` as `""`). | `body` |
 | 6 | `tenant` = your tenant | `tenant_mismatch` |
@@ -133,6 +137,12 @@ and, if invalid, `refusal`. Each vector is independent: no state carries over.
 | `target-mismatch-invalid` | `target_mismatch`: another device of the same tenant |
 | `rollback-invalid` | `rollback`: `high_water_mark` = `max_id` + 1 |
 | `stale-invalid` | `stale`: `verify_at` = `expires_at` + 1 |
+| `token-sha512-valid` | valid: signed-attribute digest SHA-512 (`digestAlgorithm`, `digestAlgorithms` and message-digest); imprint still SHA-256(body) |
+| `token-sha512-bad-signature-invalid` | `timestamp`: the SHA-512 token with one bit of the CMS signature flipped |
+| `token-sha1-invalid` | `timestamp`: signed-attribute digest SHA-1, consistent and validly signed |
+| `token-sha384-invalid` | `timestamp`: signed-attribute digest SHA-384, consistent and validly signed |
+| `token-digest-oid-mismatch-invalid` | `timestamp`: `digestAlgorithm` SHA-512, message-digest SHA-256(TSTInfo), validly signed |
+| `token-digest-hash-mismatch-invalid` | `timestamp`: `digestAlgorithm` SHA-256, message-digest SHA-512(TSTInfo), validly signed |
 
 ## Generation
 
@@ -154,8 +164,12 @@ vector in the order above. It exits non-zero unless each vector ends in its
 uses `encoding/json`, so it does not refuse duplicate or case-folded body
 members (no vector carries them).
 
-These vectors were cross-checked against pki-core `e5db2982`. Its reference
+The first 18 vectors were cross-checked against pki-core `e5db2982`. Its reference
 verifier gives the same verdict on all 18, with the checkpoint signer verifier
 given no intermediates (`x5c[1]` suffices) and the TSA verifier given the TSA
 Intermediate. `postbox.EncodeBody` and `EncodeArtifact` reproduce
 `checkpoint-valid` byte for byte.
+
+The six digest vectors (WDY-4610) were not cross-checked against pki-core.
+pki-core `timeattest` also accepts SHA-384 as the signed-attribute digest, so
+its verifier would accept `token-sha384-invalid`. This contract does not.

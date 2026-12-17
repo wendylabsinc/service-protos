@@ -17,7 +17,9 @@ import (
 	"crypto"
 	"crypto/mldsa"
 	"crypto/rand"
+	_ "crypto/sha1" // registers crypto.SHA1 for the refused-digest vector
 	"crypto/sha256"
+	_ "crypto/sha512" // registers crypto.SHA384 and crypto.SHA512
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -50,7 +52,10 @@ var (
 	oidTimeStamping  = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 8}
 	oidEKU           = asn1.ObjectIdentifier{2, 5, 29, 37}
 	oidTSAPolicy     = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 65441, 2, 1} // pki-core config.OIDTSAPolicyWendy
+	oidSHA1          = asn1.ObjectIdentifier{1, 3, 14, 3, 2, 26}
 	oidSHA256        = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}
+	oidSHA384        = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 2}
+	oidSHA512        = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 3}
 	oidMLDSA65       = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18}
 	oidMLDSA87       = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 19}
 	oidSignedData    = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2}
@@ -218,11 +223,24 @@ func attr(t asn1.ObjectIdentifier, v any) []byte {
 	return must(asn1.Marshal(attribute{t, asn1.RawValue{FullBytes: wrap(0x31, must(asn1.Marshal(v)))}}))
 }
 
+// digest is the SignerInfo digestAlgorithm (also SignedData.digestAlgorithms)
+// and the hash its message-digest attribute is computed with. They differ only
+// in the vector that tests the mismatch.
+type digest struct {
+	oid asn1.ObjectIdentifier
+	h   crypto.Hash
+}
+
+var (
+	dSHA256 = digest{oidSHA256, crypto.SHA256} // what pki-core signs today
+	dSHA512 = digest{oidSHA512, crypto.SHA512} // RFC 9882 Table 1, WDY-4610
+)
+
 // timestamp returns a granted TimeStampResp over imprint (SHA-256 of the
 // stamped bytes), signed by tsa, with the signer certificate embedded
-// (certReq=true, as NotarizePostboxHead requests). corrupt flips one bit of
-// the CMS signature.
-func timestamp(tsa *cert, sigOID asn1.ObjectIdentifier, imprint []byte, gen int64, serial int64, corrupt bool) []byte {
+// (certReq=true, as NotarizePostboxHead requests). d sets the signed-attribute
+// digest. corrupt flips one bit of the CMS signature.
+func timestamp(tsa *cert, sigOID asn1.ObjectIdentifier, d digest, imprint []byte, gen int64, serial int64, corrupt bool) []byte {
 	var tst tstInfo
 	tst.Version, tst.Policy = 1, oidTSAPolicy
 	tst.MessageImprint.HashAlgorithm = algID{Algorithm: oidSHA256}
@@ -230,7 +248,9 @@ func timestamp(tsa *cert, sigOID asn1.ObjectIdentifier, imprint []byte, gen int6
 	tst.SerialNumber, tst.GenTime = big.NewInt(serial), time.Unix(gen, 0).UTC()
 	tstDER := must(asn1.Marshal(tst))
 
-	md := sha256.Sum256(tstDER)
+	mdh := d.h.New()
+	mdh.Write(tstDER)
+	md := mdh.Sum(nil)
 	ch := sha256.Sum256(tsa.der)
 	ess := struct {
 		Certs []struct {
@@ -243,7 +263,7 @@ func timestamp(tsa *cert, sigOID asn1.ObjectIdentifier, imprint []byte, gen int6
 	}{{algID{Algorithm: oidSHA256}, ch[:]}}}
 	attrs := [][]byte{
 		attr(oidContentType, oidTSTInfo),
-		attr(oidMessageDigest, md[:]),
+		attr(oidMessageDigest, md),
 		attr(oidSigningTime, time.Unix(gen, 0).UTC()),
 		attr(oidSigningCertV2, ess),
 	}
@@ -258,14 +278,14 @@ func timestamp(tsa *cert, sigOID asn1.ObjectIdentifier, imprint []byte, gen int6
 	si.Version = 1
 	si.SID.Issuer = asn1.RawValue{FullBytes: tsa.parsed.RawIssuer}
 	si.SID.SerialNumber = tsa.parsed.SerialNumber
-	si.DigestAlgorithm = algID{Algorithm: oidSHA256}
+	si.DigestAlgorithm = algID{Algorithm: d.oid}
 	si.SignedAttrs = asn1.RawValue{FullBytes: wrap(0xA0, set)}
 	si.SignatureAlgorithm = algID{Algorithm: sigOID}
 	si.Signature = sig
 
 	var sd signedData
 	sd.Version = 3
-	sd.DigestAlgorithms = []algID{{Algorithm: oidSHA256}}
+	sd.DigestAlgorithms = []algID{{Algorithm: d.oid}}
 	sd.EncapContentInfo.EContentType, sd.EncapContentInfo.EContent = oidTSTInfo, tstDER
 	sd.Certificates = asn1.RawValue{FullBytes: wrap(0xA0, tsa.der)}
 	sd.SignerInfos = []signerInfo{si}
@@ -312,7 +332,7 @@ func main() {
 	stamp := func(b []byte, gen int64) []byte {
 		serial++
 		h := sha256.Sum256(b)
-		return timestamp(tsaSigner, oidMLDSA87, h[:], gen, serial, false)
+		return timestamp(tsaSigner, oidMLDSA87, dSHA256, h[:], gen, serial, false)
 	}
 	// good: signed by the checkpoint signer, x5c = [leaf, TSA Intermediate]
 	// (what pki-core's startup loader configures), and stamped at genTime.
@@ -387,10 +407,10 @@ func main() {
 	add("token-imprint-mismatch-invalid", "genuine TSA token over the SHA-256 of another body (max_id 43)", artifact(vb, vj, stamp(ob, genTime)), refuse("imprint_mismatch"))
 
 	serial++
-	add("token-bad-signature-invalid", "one bit of the TSA's CMS signature flipped", artifact(vb, vj, timestamp(tsaSigner, oidMLDSA87, imprint[:], genTime, serial, true)), refuse("timestamp"))
+	add("token-bad-signature-invalid", "one bit of the TSA's CMS signature flipped", artifact(vb, vj, timestamp(tsaSigner, oidMLDSA87, dSHA256, imprint[:], genTime, serial, true)), refuse("timestamp"))
 
 	serial++
-	add("token-untrusted-tsa-invalid", "token over the right imprint, signed by a timestamping leaf under a foreign root", artifact(vb, vj, timestamp(foreignTSA, oidMLDSA65, imprint[:], genTime, serial, false)), refuse("timestamp"))
+	add("token-untrusted-tsa-invalid", "token over the right imprint, signed by a timestamping leaf under a foreign root", artifact(vb, vj, timestamp(foreignTSA, oidMLDSA65, dSHA256, imprint[:], genTime, serial, false)), refuse("timestamp"))
 
 	sb, sj, st := good(base, notarizedAt-6)
 	add("token-skew-invalid", "genTime 6 s before notarized_at: the body claims a time the TSA does not attest", artifact(sb, sj, st), refuse("skew"))
@@ -412,6 +432,20 @@ func main() {
 
 	add("rollback-invalid", "max_id below the device's high-water mark", artifact(vb, vj, vt), with(func(o *opts) { o.hwm = maxID + 1; o.refusal = "rollback" }))
 	add("stale-invalid", "verify_at one second after expires_at", artifact(vb, vj, vt), with(func(o *opts) { o.at = expiresAt + 1; o.refusal = "stale" }))
+
+	// Signed-attribute digest (WDY-4610): SHA-256 and SHA-512 are accepted,
+	// nothing else. The imprint stays SHA-256(body). Appended, so every vector
+	// above keeps its bytes.
+	digestToken := func(d digest, corrupt bool) []byte {
+		serial++
+		return timestamp(tsaSigner, oidMLDSA87, d, imprint[:], genTime, serial, corrupt)
+	}
+	add("token-sha512-valid", "signed-attribute digest SHA-512: digestAlgorithm and message-digest SHA-512, imprint still SHA-256(body)", artifact(vb, vj, digestToken(dSHA512, false)), ok)
+	add("token-sha512-bad-signature-invalid", "SHA-512 signed-attribute digest, one bit of the CMS signature flipped", artifact(vb, vj, digestToken(dSHA512, true)), refuse("timestamp"))
+	add("token-sha1-invalid", "signed-attribute digest SHA-1, consistent and validly signed", artifact(vb, vj, digestToken(digest{oidSHA1, crypto.SHA1}, false)), refuse("timestamp"))
+	add("token-sha384-invalid", "signed-attribute digest SHA-384, consistent and validly signed", artifact(vb, vj, digestToken(digest{oidSHA384, crypto.SHA384}, false)), refuse("timestamp"))
+	add("token-digest-oid-mismatch-invalid", "digestAlgorithm SHA-512 but message-digest is SHA-256(TSTInfo), validly signed", artifact(vb, vj, digestToken(digest{oidSHA512, crypto.SHA256}, false)), refuse("timestamp"))
+	add("token-digest-hash-mismatch-invalid", "digestAlgorithm SHA-256 but message-digest is SHA-512(TSTInfo), validly signed", artifact(vb, vj, digestToken(digest{oidSHA256, crypto.SHA512}, false)), refuse("timestamp"))
 
 	doc := map[string]any{
 		"version":                       1,
