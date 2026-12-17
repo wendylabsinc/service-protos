@@ -51,12 +51,12 @@ and embeds the TSA signer leaf only. The TSA signer leaf has the critical
 `id-kp-timeStamping` EKU and sits under the same TSA Intermediate. The signed
 attributes are content-type, message-digest (the TSTInfo's hash under the
 SignerInfo `digestAlgorithm`), signing-time and signingCertificateV2. That
-digest is SHA-256 or SHA-512 (RFC 9882 Table 1). pki-core signs SHA-256 today
-and moves ML-DSA tokens to SHA-512 only after readers accept both (WDY-4610;
+digest is SHA-512 (RFC 9882 Table 1), or SHA-256 as pki-core signs today.
+pki-core moves ML-DSA tokens to SHA-512 only after readers accept both (WDY-4610;
 WDY-4449 reverted the first attempt). Readers accept both indefinitely, so older tokens stay
 verifiable. With an ML-DSA TSA signer, the
 signature is pure ML-DSA over the DER SET of those attributes (RFC 5652 §5.4).
-With ECDSA, it signs their hash.
+With ECDSA, it signs their hash under the `digestAlgorithm`.
 
 ## Verification order
 
