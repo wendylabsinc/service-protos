@@ -992,7 +992,7 @@
     {
       "name": "principal-request-expired",
       "target": "principal_request",
-      "mutation": "now_at_expiry",
+      "mutation": "now_at_expiry_plus_61",
       "expected": "REJECT_TIME"
     },
     {
@@ -1101,7 +1101,7 @@
     {
       "name": "pki-expired",
       "target": "pki_attestation",
-      "mutation": "now_at_expiry",
+      "mutation": "now_at_expiry_plus_61",
       "expected": "REJECT_TIME"
     },
     {
@@ -1149,7 +1149,7 @@
     {
       "name": "session-starts-before-attestation",
       "target": "session",
-      "mutation": "iat_to_attestation_iat_minus_1",
+      "mutation": "grant_window_back_61",
       "expected": "REJECT_TIME"
     },
     {
@@ -1235,6 +1235,26 @@
       "target": "create_session",
       "mutation": "same_attestation_different_caller_spki",
       "expected": "ALREADY_EXISTS"
+    }
+  ],
+  "clock_allowance_cases": [
+    {
+      "name": "principal-request-within-allowance-valid",
+      "target": "principal_request",
+      "mutation": "now_at_expiry_plus_59",
+      "expected": "ACCEPT_TIME"
+    },
+    {
+      "name": "pki-within-allowance-valid",
+      "target": "pki_attestation",
+      "mutation": "now_at_expiry_plus_59",
+      "expected": "ACCEPT_TIME"
+    },
+    {
+      "name": "session-starts-within-allowance-valid",
+      "target": "session",
+      "mutation": "grant_window_back_59",
+      "expected": "ACCEPT_TIME"
     }
   ],
   "principal_request_replay_cases": [
