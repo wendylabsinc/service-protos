@@ -52,7 +52,9 @@ wendy-auth stores `state` hashed with: realm, `consent_id`, the consenting user'
 browser session that pressed Allow, an expiry of **15 minutes** from issue, and used/unused.
 
 An attempt is one press of Allow: a first consent, a retry of one that did not finish, or a
-re-consent to a wider manifest version. Each attempt has a new `consent_id`, a new `state` and
+re-consent to a wider manifest version. It is a **re-consent** only when the SA is connected now
+(enabled, with a recorded consent not removed); an SA never connected, or removed on the
+Connected products page, makes a **first** consent. The event carries which (`consent_kind`). Each attempt has a new `consent_id`, a new `state` and
 a new event.
 
 ## Leg A: wendy-auth -> cloud
@@ -67,8 +69,11 @@ event is committed to its outbox; the event may still land after the browser.
 The cloud page:
 
 1. Needs the user signed in to the console for `organization_id` (the console's normal sign-in).
+   GetProductConsent answers only a caller whose identity `(iss, sub)` equals the event's
+   `(iss, consented_by)`.
 2. Calls `ProductConsentService.GetProductConsent(organization_id, consent_id)`. On `NOT_FOUND` it
-   retries every 2 seconds for up to 30 seconds. Still `NOT_FOUND`, or `FAILED_PRECONDITION`: it
+   retries every 2 seconds for up to 30 seconds. Still `NOT_FOUND`, or `FAILED_PRECONDITION` (replaced, or expired: a pending consent lives
+   15 minutes from the event's `event_timestamp`, as long as wendy-auth's `state`): it
    shows its own error ("start again from Wendy Auth") and does not redirect, since it has no
    callback address. wendy-auth's state then expires unused; the SA stays disabled.
 3. Without asking again (the one Allow, on the wendy-auth screen, covers the cloud role), at once
@@ -114,7 +119,8 @@ otherwise.
 
 `granted` is the browser's word, not cloud's: a consenting user who skips the cloud page and
 forges it gets an enabled SA with the wendy-auth rights they were allowed to give at Allow, and no
-cloud role, so no cloud access.
+cloud role or binding, so no cloud access. That holds after a remove and re-add too: the re-add is
+a first consent, and cloud resets the member row on it.
 
 ## Back to the product
 
@@ -133,15 +139,21 @@ is.
 `https://schemas.wendy.sh/secevent/product-service-account-created`, specified with its vectors in
 `conformance/set/README.md`. cloud verifies it like any principal SET, then:
 
-- creates the member row of identity `(iss, sub)` in organization `Envelope.tenant` when there is
-  none, with `role_source` `none` and no role; an existing row keeps its role;
+- requires `Envelope.tenant` to be the organization of the signing realm (`iss`);
+- on `first`: creates the member row of identity `(iss, sub)` in organization `Envelope.tenant`,
+  or resets an existing one before anything else, to `role_source` `none`, no role and no
+  binding of any kind, including the device-role binding cloud's `organization_members` trigger
+  adds on every join (`default_device_role_id`, migration 000124);
+- on `reconsent`: the existing row keeps its role and bindings until the new grant;
 - records the consent under `consent_id` (once; a repeat changes nothing). A consent with a later
   `event_timestamp` for the same `(organization, sub)` replaces the earlier ones, which then
-  answer `FAILED_PRECONDITION`.
+  answer `FAILED_PRECONDITION`; so does a consent 15 minutes after its `event_timestamp`, so a
+  reopened leg-A URL cannot sign a grant for an attempt wendy-auth has dropped.
 
-It grants nothing. Until a signed `UpdateMemberRole`, the SA holds no cloud role by any path:
-not the organization's default role at join, and not the built-in member that a new SA gets on
-its first call today (`RealmMembershipProvisioner`).
+It grants nothing. The only grant of any kind is the signed `UpdateMemberRole`. Until then a
+first-consent SA holds no cloud role and no binding by any path: not the organization's default
+role, not the default device role, and not the built-in member that a new SA gets on its first
+call today (`RealmMembershipProvisioner`).
 
 Removing a product on the Connected products page disables the SA in wendy-auth; that sends the
 existing account-disabled event. Nothing new.
