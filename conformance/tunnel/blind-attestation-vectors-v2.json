@@ -1149,7 +1149,7 @@
     {
       "name": "session-starts-before-attestation",
       "target": "session",
-      "mutation": "iat_to_attestation_iat_minus_61",
+      "mutation": "grant_window_back_61",
       "expected": "REJECT_TIME"
     },
     {
@@ -1253,7 +1253,7 @@
     {
       "name": "session-starts-within-allowance-valid",
       "target": "session",
-      "mutation": "iat_to_attestation_iat_minus_59",
+      "mutation": "grant_window_back_59",
       "expected": "ACCEPT_TIME"
     }
   ],

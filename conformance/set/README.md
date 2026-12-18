@@ -41,7 +41,7 @@ Each `vectors[]` entry:
   cloud `https://cloud.wendy.sh/fabric/ssf`.
 - **`exp = iat + 300`** — deliberate deviation from RFC 8417 §2.2 (which discourages
   `exp` in SETs): pki-core's `verifySpine` uses it as the replay/freshness bound
-  (now ∈ [iat−60 s, exp+60 s], the one 60 s clock rule) and reaps `ssf_replay` rows at `exp`.
+  (now ∈ [iat−60 s, exp+60 s], the one 60 s clock rule) and reaps `ssf_replay` rows at `exp` + 60 s (a SET is accepted until then, so the `jti` must be remembered until then).
 - **Subject shape, per receiver:**
   - cloud-bound: per-event `subject: {format:"iss_sub", iss, sub}`, no top-level
     `sub_id`.
