@@ -311,6 +311,30 @@ Event-type `https://schemas.wendy.sh/secevent/group-membership-removed`, a Wendy
 Pending: the bytes for these two vectors come from wendy-auth and are not in
 `set-vectors-v1.json` yet.
 
+## Product service account created (WDY-4638)
+
+Event-type `https://schemas.wendy.sh/secevent/product-service-account-created`, a Wendy-minted type: "wendy-auth created, or reuses, the service account of a product in this tenant, for one consent attempt". **Transmitter = wendy-auth, receiver = cloud only.** The browser legs around it are `docs/product-consent-v1.md`.
+
+- **A principal event**, verified like the RISC/CAEP ones: issuer = the tenant realm (`iss->realm`, subject realm == issuer), never the `system` realm. Per-event subject `{format:"iss_sub", iss, sub}` = the product's service account; no `sub_id`. The receiver does not parse `sub`.
+- **Body** = `event_timestamp`, `reason_admin` (`product_consent`, audit text, never dispatched on) and:
+  - `product`: the product's registry id in wendy-auth, `[a-z0-9-]{1,63}`;
+  - `product_name`: its display name, for the connect page only;
+  - `manifest_version`: integer >= 1, the manifest version the user consented to;
+  - `cloud_role`: the name of the built-in cloud role the manifest names (`viewer`, `member`, ...), never `owner`;
+  - `consent_id`: the attempt, `[A-Za-z0-9_-]{16,64}`, the same value as in the browser legs;
+  - `consented_by`: the `sub` of the user who pressed Allow, in the same realm.
+- **One per attempt.** A first consent, a retry of one that did not finish, and a re-consent to a wider manifest each send one with a new `consent_id`.
+- **It grants nothing.** cloud creates the member row of `(iss, sub)` in `Envelope.tenant` with role source `none` when there is none (an existing row keeps its role) and records the consent under `consent_id` (a repeat changes nothing; a later `event_timestamp` for the same member replaces earlier consents). The role arrives only by the consenting user's signed `UpdateMemberRole`. Until then the service account holds no cloud role by any path, the organization default and the first-call member included.
+- A `cloud_role` that is not a built-in role, or is `owner`: nothing recorded, `accepted=false`, one audit row.
+- A receiver that does not know the type acks it and ignores it, and the connect page then never finds the consent. So **emission is off by default** in wendy-auth (`WENDY_AUTH_PRODUCT_CONSENT`, which also hides the consent screen) and is switched on per environment once cloud there handles the type.
+
+Hand-built to the SETBuilder canonical form (the script that built them first reproduced `cloud-membership-changed-iss-sub` byte for byte). wendy-auth's generator must reproduce them byte for byte when it starts emitting; body values: `product` `wendy-data`, `product_name` `Wendy Data`, `manifest_version` 1, `cloud_role` `viewer`, `consent_id` `consent-fixed-1`, `consented_by` `u-1`, subject `product-wendy-data`.
+
+| vector | iss | expect |
+|---|---|---|
+| `cloud-product-service-account-created-iss-sub` | tenant realm | accept |
+| `cloud-product-service-account-created-system-issuer-reject` | system | reject |
+
 ## Coverage (v1)
 
 | name | what it pins |
@@ -334,6 +358,8 @@ Pending: the bytes for these two vectors come from wendy-auth and are not in
 | `cloud-membership-changed-system-issuer-reject` | membership-changed signed by the system realm — MUST reject |
 | `cloud-group-membership-removed-iss-sub` | group-membership-removed, cloud shape (accept). Pending: bytes from wendy-auth |
 | `cloud-group-membership-removed-system-issuer-reject` | group-membership-removed signed by the system realm — MUST reject. Pending: bytes from wendy-auth |
+| `cloud-product-service-account-created-iss-sub` | product-service-account-created, cloud shape, consent body (accept) |
+| `cloud-product-service-account-created-system-issuer-reject` | product-service-account-created signed by the system realm — MUST reject |
 | `pki-tenant-disabled-sub-id` | tenant-disabled, system-realm iss, tenant sub_id, pki aud (accept) |
 | `pki-tenant-enabled-sub-id` | tenant-enabled, system-realm iss, tenant sub_id, pki aud (accept) |
 | `pki-tenant-disabled-wrong-issuer-reject` | tenant-disabled signed by a tenant realm — MUST reject |
