@@ -203,7 +203,8 @@ func checkClaims(j *jws, method, aud string, payload []byte, now int64, checkTim
 		if d := now - num(c["iat"]); d > 60 || d < -60 {
 			return errors.New("iat skew")
 		}
-		if now >= num(c["expiry"]) {
+		// expiry is the signer's clock: it passes until 60 s after it (the one clock rule).
+		if now >= num(c["expiry"])+60 {
 			return errors.New("expired")
 		}
 	}
