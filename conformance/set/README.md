@@ -41,7 +41,7 @@ Each `vectors[]` entry:
   cloud `https://cloud.wendy.sh/fabric/ssf`.
 - **`exp = iat + 300`** — deliberate deviation from RFC 8417 §2.2 (which discourages
   `exp` in SETs): pki-core's `verifySpine` uses it as the replay/freshness bound
-  (now ∈ [iat−2min, exp+2min]) and reaps `ssf_replay` rows at `exp`.
+  (now ∈ [iat−60 s, exp+60 s], the one 60 s clock rule) and reaps `ssf_replay` rows at `exp`.
 - **Subject shape, per receiver:**
   - cloud-bound: per-event `subject: {format:"iss_sub", iss, sub}`, no top-level
     `sub_id`.
@@ -137,7 +137,7 @@ bidirectional binding, body `event_timestamp` + `reason_admin`. Fan-out =
   receiver applies one only when its `event_timestamp` is not older than the last
   disable/enable it applied for that tenant, so a retried older event cannot undo
   a newer one. The receiver refuses (does not ack) a SET whose `event_timestamp` is
-  later than its `iat` plus the receiver's clock-skew allowance: a future-dated
+  later than its `iat` + 60 s: a future-dated
   event would make every real one after it stale. tenant-deleted is not ordered:
   it always wins.
 - **Ack.** Replayed `jti`, unknown or never-provisioned tenant, deleted tenant,
