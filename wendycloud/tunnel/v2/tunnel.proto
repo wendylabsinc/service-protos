@@ -227,7 +227,7 @@ message AttestTunnelPrincipalResponse {
   // the verified principal request's iat/expiry. Broker requires
   // iat <= now + 60 s and now < exp + 60 s, and 0 < exp - iat <= 60 seconds.
   // Cloud grants MUST satisfy attestation iat <= grant iat + 60 s and
-  // grant exp <= attestation exp + 60 s.
+  // grant exp <= attestation exp.
   // Clock rule: a time written by another machine may be up to 60 s off, in
   // either direction. Every bound here between two machines' clocks allows 60 s:
   // iat may be 60 s ahead of the checker's now, exp is passed 60 s after it.
@@ -417,10 +417,10 @@ message CreateSessionRequest {
   // Exact identity-free pki-core JWS. Broker verifies pki-core's dedicated JWKS,
   // exact typ/iss/aud/freshness, and matches request_hash, caller_key_binding,
   // and SHA-256(compact JWS) against the independently verified Cloud grant.
-  // It also requires attestation iat <= grant iat + 60 s and grant exp <=
-  // attestation exp + 60 s (the attestation carries the caller's clock, the
-  // grant Cloud's), so admission cannot outlive the cert-bound principal
-  // request by more than that 60 s.
+  // It also requires attestation iat <= grant iat + 60 s (the attestation
+  // carries the caller's clock, the grant Cloud's) and grant exp <=
+  // attestation exp, so admission cannot outlive the cert-bound principal
+  // request.
   // It never receives the principal reqsig, certificate, body, target, service,
   // tenant, or principal. Cloud alone therefore cannot fabricate admission.
   string principal_attestation_jws = 3; // 1..16384 ASCII bytes.
