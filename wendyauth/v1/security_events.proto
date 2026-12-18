@@ -68,9 +68,9 @@ service SecurityEventService {
   // reuses, a product's service account in the tenant for one consent attempt. Transmitter
   // wendy-auth, receiver cloud only. Signed by the tenant realm, never the system realm, subject =
   // per-event iss_sub (the service account). Body: event_timestamp, reason_admin, product,
-  // product_name, manifest_version, cloud_role, consent_id, consented_by. It grants nothing: cloud
-  // records the consent and a member row with no role; the role comes only from the consenting
-  // user's signed UpdateMemberRole. See conformance/set/README.md and docs/product-consent-v1.md.
+  // product_name, manifest_version, cloud_role, consent_id, consented_by, consent_kind. It grants
+  // nothing: on a first consent cloud makes the member row bare (no role, no binding of any kind);
+  // the only grant is the consenting user's signed UpdateMemberRole. See conformance/set/README.md and docs/product-consent-v1.md.
   rpc PushSecurityEvent(Envelope) returns (PushSecurityEventAck);
 }
 

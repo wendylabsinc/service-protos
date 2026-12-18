@@ -9,9 +9,11 @@ service ProductConsentService {
   // Everything in the answer comes from the product-service-account-created security event
   // wendy-auth signed, never from the browser's URL.
   // NOT_FOUND when the consent is unknown in the organization, not yet received, or the caller is
-  // not its consented_by user (one answer for all three, so the page cannot probe). The page
+  // not its consented_by user: the caller's (iss, sub) is not the event's (iss, consented_by).
+  // One answer for all three, so the page cannot probe. The page
   // retries NOT_FOUND for a short time: the event may land after the browser.
-  // FAILED_PRECONDITION when a later consent for the same service account replaced this one.
+  // FAILED_PRECONDITION when a later consent for the same service account replaced this one, or
+  // 15 minutes have passed since the event's event_timestamp (wendy-auth's state is gone too).
   rpc GetProductConsent(GetProductConsentRequest) returns (ProductConsent);
 }
 
