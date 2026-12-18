@@ -71,16 +71,17 @@ The cloud page:
    retries every 2 seconds for up to 30 seconds. Still `NOT_FOUND`, or `FAILED_PRECONDITION`: it
    shows its own error ("start again from Wendy Auth") and does not redirect, since it has no
    callback address. wendy-auth's state then expires unused; the SA stays disabled.
-3. Shows `product_name` and `role_name`, with Allow and Cancel.
-4. Allow: sends a signed `OrganizationService.UpdateMemberRole` with
+3. Without asking again (the one Allow, on the wendy-auth screen, covers the cloud role), at once
+   sends a signed `OrganizationService.UpdateMemberRole` with
    `{organization_id, user_id: member_user_id, role_id}` from the answer of step 2. cloud checks it
-   like any other call (member:set-role, and the signer holds every permission of the role).
-5. Sends leg B with the result below. The page treats `state` as opaque and passes it on as is.
+   like any other call (member:set-role, and the signer holds every permission of the role). The
+   page shows progress only; it may name `product_name` and `role_name` in it. There is no Allow,
+   Cancel or Deny on cloud: the only Deny is on the wendy-auth screen, before any SA exists.
+4. Sends leg B with the result below. The page treats `state` as opaque and passes it on as is.
 
 | result | when |
 |---|---|
 | `granted` | `UpdateMemberRole` succeeded |
-| `declined` | the user pressed Cancel |
 | `forbidden` | `UpdateMemberRole` answered `PERMISSION_DENIED` |
 | `error` | any other failure after step 2 |
 
@@ -105,7 +106,7 @@ wendy-auth:
 | result | first consent | re-consent (the SA is already connected) |
 |---|---|---|
 | `granted` | enable the SA, record the consent | record the consent: the SA takes the new manifest version's rights |
-| `declined`, `forbidden` | delete the SA; show the refusal screen (`forbidden`: the no-permission screen) | the SA keeps the version it was connected with |
+| `forbidden` | delete the SA; show the no-permission screen | the SA keeps the version it was connected with |
 | `error`, or any other value | the SA stays disabled; a retry reuses it | the SA keeps its version |
 
 Then the browser goes to the product (below): at once for `granted`, from a link on the screen
@@ -122,7 +123,7 @@ GET <product return address>?result=<connected|denied|error>&tenant=<tenant uuid
 ```
 
 The return address is the product's, from wendy-auth's product registry. `denied` covers
-`declined` and `forbidden`. `state` is echoed only when the product passed one when it opened the
+`forbidden`, and a Deny on the wendy-auth screen (no SA, no event, no leg A). `state` is echoed only when the product passed one when it opened the
 consent screen (that entry is wendy-auth's, WDY-4639). No code, no token: the product does its own
 RFC 7523 grant at `issuer`'s token endpoint with `sub = subject`. A result is not proof; the grant
 is.
