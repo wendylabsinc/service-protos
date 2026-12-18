@@ -311,6 +311,35 @@ Event-type `https://schemas.wendy.sh/secevent/group-membership-removed`, a Wendy
 Pending: the bytes for these two vectors come from wendy-auth and are not in
 `set-vectors-v1.json` yet.
 
+## Product service account created (WDY-4638)
+
+Event-type `https://schemas.wendy.sh/secevent/product-service-account-created`, a Wendy-minted type: "wendy-auth created, or reuses, the service account of a product in this tenant, for one consent attempt". **Transmitter = wendy-auth, receiver = cloud only.** The browser legs around it are `docs/product-consent-v1.md`.
+
+- **A principal event**, verified like the RISC/CAEP ones: issuer = the tenant realm (`iss->realm`, subject realm == issuer), never the `system` realm. Per-event subject `{format:"iss_sub", iss, sub}` = the product's service account; no `sub_id`. The receiver does not parse `sub`. `Envelope.tenant` must be the organization of the signing realm, as for group-membership-removed; otherwise the SET is refused.
+- **Body** = `event_timestamp`, `reason_admin` (`product_consent`, audit text, never dispatched on) and:
+  - `product`: the product's registry id in wendy-auth, `[a-z0-9-]{1,63}`;
+  - `product_name`: its display name, for the connect page only;
+  - `manifest_version`: integer >= 1, the manifest version the user consented to;
+  - `cloud_role`: the name of the built-in cloud role the manifest names (`viewer`, `member`, ...), never `owner`;
+  - `consent_id`: the attempt, `[A-Za-z0-9_-]{16,64}`, the same value as in the browser legs;
+  - `consented_by`: the `sub` of the user who pressed Allow, in the same realm (`iss`);
+  - `consent_kind`: `first` or `reconsent`. `reconsent` only when the service account is connected now (enabled, with a recorded consent not removed); never connected, or removed on the Connected products page, is `first`.
+- **One per attempt.** A first consent, a retry of one that did not finish, and a re-consent to a wider manifest each send one with a new `consent_id`.
+- **It grants nothing.** cloud makes sure of the member row of `(iss, sub)` in `Envelope.tenant`, then records the consent under `consent_id` (a repeat changes nothing; a later `event_timestamp` for the same member replaces earlier consents):
+  - `first`: a new row, or an existing row reset before anything else, has role source `none`, no role and **no binding of any kind**: not the organization default role, not the device-role binding that cloud's `organization_members` trigger adds on every join (`default_device_role_id`, migration 000124), not the first-call member. A removed and re-added product so loses what it held before.
+  - `reconsent`: the row keeps its role and bindings until the new grant.
+
+  The only grant of any kind is the consenting user's signed `UpdateMemberRole`.
+- A `cloud_role` that is not a built-in role, or is `owner`: nothing recorded, `accepted=false`, one audit row.
+- A receiver that does not know the type acks it and ignores it, and the connect page then never finds the consent. So the switch is wendy-auth's **product registry**, not a flag: WDY-4639 ships it empty, and with no registered product there is no consent screen and no event. Each product is registered by its own later PR, only once cloud handles this type.
+
+Hand-built to the SETBuilder canonical form (the script that built them first reproduced `cloud-membership-changed-iss-sub` byte for byte). wendy-auth's generator must reproduce them byte for byte when it starts emitting; body values: `product` `wendy-data`, `product_name` `Wendy Data`, `manifest_version` 1, `cloud_role` `viewer`, `consent_id` `consent-fixed-0001`, `consent_kind` `first`, `consented_by` `u-1`, subject `product-wendy-data`.
+
+| vector | iss | expect |
+|---|---|---|
+| `cloud-product-service-account-created-iss-sub` | tenant realm | accept |
+| `cloud-product-service-account-created-system-issuer-reject` | system | reject |
+
 ## Coverage (v1)
 
 | name | what it pins |
@@ -334,6 +363,8 @@ Pending: the bytes for these two vectors come from wendy-auth and are not in
 | `cloud-membership-changed-system-issuer-reject` | membership-changed signed by the system realm — MUST reject |
 | `cloud-group-membership-removed-iss-sub` | group-membership-removed, cloud shape (accept). Pending: bytes from wendy-auth |
 | `cloud-group-membership-removed-system-issuer-reject` | group-membership-removed signed by the system realm — MUST reject. Pending: bytes from wendy-auth |
+| `cloud-product-service-account-created-iss-sub` | product-service-account-created, cloud shape, consent body (accept) |
+| `cloud-product-service-account-created-system-issuer-reject` | product-service-account-created signed by the system realm — MUST reject |
 | `pki-tenant-disabled-sub-id` | tenant-disabled, system-realm iss, tenant sub_id, pki aud (accept) |
 | `pki-tenant-enabled-sub-id` | tenant-enabled, system-realm iss, tenant sub_id, pki aud (accept) |
 | `pki-tenant-disabled-wrong-issuer-reject` | tenant-disabled signed by a tenant realm — MUST reject |

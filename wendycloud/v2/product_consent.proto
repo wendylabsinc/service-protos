@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package wendycloud.v2;
+
+// ProductConsentService serves cloud's product connect page (WDY-4638). The whole flow, both
+// browser legs and the security event that fills this service, is docs/product-consent-v1.md.
+service ProductConsentService {
+  // The pending consent the connect page shows and grants. Bearer, unsigned: it grants nothing.
+  // Everything in the answer comes from the product-service-account-created security event
+  // wendy-auth signed, never from the browser's URL.
+  // NOT_FOUND when the consent is unknown in the organization, not yet received, or the caller is
+  // not its consented_by user: the caller's (iss, sub) is not the event's (iss, consented_by).
+  // One answer for all three, so the page cannot probe. The page
+  // retries NOT_FOUND for a short time: the event may land after the browser.
+  // FAILED_PRECONDITION when a later consent for the same service account replaced this one, or
+  // 15 minutes have passed since the event's event_timestamp (wendy-auth's state is gone too).
+  rpc GetProductConsent(GetProductConsentRequest) returns (ProductConsent);
+}
+
+message GetProductConsentRequest {
+  string organization_id = 1;
+  // The consent_id parameter of the auth -> cloud leg.
+  string consent_id = 2;
+}
+
+message ProductConsent {
+  string consent_id = 1;
+  string organization_id = 2;
+  // The product's registry id in wendy-auth, e.g. "wendy-data".
+  string product = 3;
+  // The product's display name, for the page.
+  string product_name = 4;
+  // The manifest version the user consented to in wendy-auth.
+  uint32 manifest_version = 5;
+  // The product's service account as a member: UpdateMemberRoleRequest.user_id.
+  string member_user_id = 6;
+  // The built-in role the manifest names, as this environment's role id:
+  // UpdateMemberRoleRequest.role_id.
+  string role_id = 7;
+  // That role's name, e.g. "viewer".
+  string role_name = 8;
+  // Where the page sends the browser back: the wendy-auth callback under the issuer of the
+  // verified event, "<iss>/product-consent/callback". The page adds the leg's parameters.
+  string callback_url = 9;
+}
