@@ -71,6 +71,10 @@ message OSUpdateEngineStatus {
         string retries = 7;
         // Free-form platform note about the slot.
         string note = 8;
+        // The slot image's os-release BUILD_ID, in the format of
+        // wendy.agent.services.v1.GetAgentVersionResponse.os_build; it tells
+        // apart builds that share distro. Empty when unknown.
+        string build_id = 9;
     }
     repeated Slot slots = 3;
 
