@@ -57,8 +57,8 @@ Responses are unchanged.
 | `operation` | fully-qualified method, e.g. `wendycloud.v2.AssetService/CreateAsset`. Must equal the called method. |
 | `target` | `{tenant, ca?, resource}`. `tenant` = the signer's pki tenant UUID. `resource` follows the per-method table in cloud's `RequestSigning.md`. |
 | `body_sha256` | `base64url(SHA-256(payload))`, unpadded, computed over the `payload` bytes exactly as carried. Never re-serialize them. |
-| `nonce` | fresh and unpredictable, at most 256 bytes, single use per audience across all replicas. A request that fails any other check does not consume it. The server keeps it for `min(expiry, iat + 60s)`. |
-| `iat` / `expiry` | Unix seconds. `iat` within ±60 s of the server clock. `expiry` is strict: `now == expiry` is already expired. |
+| `nonce` | fresh and unpredictable, at most 256 bytes, single use per audience across all replicas. A request that fails any other check does not consume it. The server keeps it until the request can no longer be accepted: `min(iat + 60 s, expiry + 60 s)`. |
+| `iat` / `expiry` | Unix seconds. `iat` within ±60 s of the server clock. `expiry` passes until 60 s after it (the signer's clock may be 60 s off): expired when `now >= expiry + 60 s`. |
 | `aud` | the verifier's audience (cloud broker default `https://cloud.wendy.sh/broker`) |
 | `correlation_id` | 1–64 bytes of `[A-Za-z0-9._-]`. Minted once at the origin, normally a lower-case UUID. The server adopts this value, and an `x-correlation-id` header that differs from it rejects the request. It propagates unchanged to fabric envelopes and audit. |
 
@@ -154,7 +154,7 @@ above, signed by the calling device. The differences:
 | leaf binding | `x5c[0]` must be byte-equal to the mTLS peer certificate of the same call. The chain is the one the mTLS handshake already validated (device leaf → Device Identity CA or its Lite sibling → tenant intermediate → platform root); it is not repeated in `x5c`. |
 | `target` | `{tenant, resource}`: `tenant` = the tenant of the leaf's SPIFFE URI, `resource` = that SPIFFE URI (`spiffe://wendy.sh/tenant/<tenant>/device/<uuid>`). No `ca`. A request naming another device is refused. |
 | `operation`, `aud`, `body_sha256`, `correlation_id` | as above. `aud` = the same broker audience. |
-| `nonce`, `iat`, `expiry` | as above: `iat` within ±60 s, `expiry` strict, nonce single use and claimed last. |
+| `nonce`, `iat`, `expiry` | as above: `iat` within ±60 s, `expiry` passed until 60 s after it, nonce single use and claimed last. |
 | principal check | the principal kind is `device`; the device's identity comes from the leaf, never from the payload. |
 
 Every refusal is the same generic `PERMISSION_DENIED`. There is no
@@ -185,7 +185,9 @@ and `expect`. Run them in file order with one nonce store:
 | `es256-tier-ab-invalid` | invalid: tier A/B device signing `ES256` (signature and chain are valid) |
 | `kid-instead-of-x5c-invalid` | invalid: `kid` header (it names the right leaf; the signature verifies) |
 | `x5c-not-mtls-peer-invalid` | invalid: `x5c` is the real signer's leaf (device A, `7c1d…`) and the signature verifies with a fresh nonce, but the mTLS peer is device B (`3f8e…`) |
-| `expired-invalid` | invalid: `expiry` < `verify_at` |
+| `expired-invalid` | invalid: `verify_at` is 61 s after `expiry` (`iat` is then also outside ±60 s) |
+| `expired-within-allowance-valid` | valid: `iat` = `expiry`, `verify_at` = `expiry` + 59 s, fresh nonce |
+| `expired-at-allowance-edge-invalid` | invalid: `iat` = `expiry`, `verify_at` = `expiry` + 60 s: `iat` is still inside ±60 s, so only the `expiry` check fails |
 | `target-not-signer-invalid` | invalid: `target.resource` names another device |
 
 `recipient_key_vectors[]` give `organization_id`, `principal`,

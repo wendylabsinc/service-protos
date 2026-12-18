@@ -166,6 +166,17 @@ The authoritative blind-attestation fixture is organized as:
 - `negative_cases`: named header, claim, Envelope-kind, target/body semantic, expiry,
   audience, signer, request/key/attestation/envelope binding, HPKE context,
   proof, and attestation-replay substitutions.
+- `clock_allowance_cases`: the one clock rule (a time written by another machine
+  may be up to 60 s off, either direction). The `negative_cases` time recipes
+  `now_at_expiry_plus_61` (verifier time 61 s after the artifact's `exp`) and
+  `grant_window_back_61` (the session grant's `iat`, `exp` and `relay_exp` all
+  moved 61 s earlier, so its `iat` is 61 s before the attestation's and it still
+  has a 60 s lifetime and `relay_exp - iat` = 3600) must be refused with
+  `REJECT_TIME`. The matching `_59` recipes here must be accepted
+  (`ACCEPT_TIME`: the time checks pass; every other check is as in the base
+  artifact). The grant recipes move the whole window, not `iat` alone, so
+  neither case trips the 60 s grant lifetime or the 3600 s `relay_exp` cap. The exact 60 s boundary second is not pinned. The grant's
+  `exp <= attestation exp` cap has no allowance (`session-outlives-attestation`).
 
 Standard-base64 fields end in `_b64`; unpadded base64url fields say `_b64url`.
 Large plaintext/ciphertext values, both envelope preimages, and the fixed
