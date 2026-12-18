@@ -62,6 +62,15 @@ service SecurityEventService {
   // increasing per (tenant, sub, group) in commit order). It removes and never grants: a
   // group is added only from the member's own verified token issued after the last removal
   // (iat greater than that removal's event_timestamp). See conformance/set/README.md.
+  //
+  // Product service account created (WDY-4638, event-type
+  // https://schemas.wendy.sh/secevent/product-service-account-created): wendy-auth created, or
+  // reuses, a product's service account in the tenant for one consent attempt. Transmitter
+  // wendy-auth, receiver cloud only. Signed by the tenant realm, never the system realm, subject =
+  // per-event iss_sub (the service account). Body: event_timestamp, reason_admin, product,
+  // product_name, manifest_version, cloud_role, consent_id, consented_by. It grants nothing: cloud
+  // records the consent and a member row with no role; the role comes only from the consenting
+  // user's signed UpdateMemberRole. See conformance/set/README.md and docs/product-consent-v1.md.
   rpc PushSecurityEvent(Envelope) returns (PushSecurityEventAck);
 }
 
