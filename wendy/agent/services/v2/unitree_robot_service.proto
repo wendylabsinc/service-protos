@@ -7,8 +7,8 @@ option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/agentpb/v2;agent
 // stays in the agent. Registered only on the authenticated agent transport and
 // the private admin socket, with the pairing-owner scope check.
 service WendyUnitreeRobotService {
-  // A MOVE holds for 500 ms; the agent sends StopMove unless another MOVE
-  // refreshes it. Any other command cancels a pending move.
+  // A MOVE expires in 500 ms unless refreshed. The agent rejects postures
+  // during a move and rejects movement during a posture. STOP takes priority.
   rpc Command(UnitreeCommandRequest) returns (UnitreeCommandResponse);
 
   // Streams robot topics and/or camera video while the call is open. The robot
@@ -27,6 +27,10 @@ enum UnitreeCommand {
   UNITREE_COMMAND_HELLO = 5;
   // Stops first, then changes the robot's onboard obstacle-avoidance switch.
   UNITREE_COMMAND_SET_OBSTACLE_AVOIDANCE = 6;
+
+  // Request the seated posture and wait for the robot's acknowledgement.
+  // Values 7 and 8 are in use by existing bark and short-forward extensions.
+  UNITREE_COMMAND_SIT = 9;
 }
 
 message UnitreeCommandRequest {
