@@ -210,7 +210,8 @@ func cloud(vec map[string]any) int {
 				got = "aborted"
 			case seq < cur.seq, seq == cur.seq && payload != cur.payload:
 				got = "precondition"
-			case cred && wraps != cur.readers, !cred && wraps != 0, !cred && cur.hasCred:
+			case cred && wraps != cur.readers, !cred && wraps != 0, !cred && cur.hasCred,
+				s["inventory_max_bytes"] != nil && num(s["inventory_max_bytes"]) > 128:
 				got = "invalid"
 			default:
 				got = "ok"
@@ -277,8 +278,9 @@ type store struct {
 	// The last finished rotation and its outcome: a retried finish of it is
 	// a no-op.
 	finishedID, finishedOutcome string
-	// Every rotation_id finished in this modem generation: a begin of any of
-	// them is refused. Cleared when the generation changes.
+	// Every rotation_id finished in this modem generation, with no counter
+	// or cap: a begin of any of them is refused. Cleared when the generation
+	// changes.
 	finished map[string]bool
 }
 

@@ -24,6 +24,9 @@ import "wendycloud/v2/signed_request.proto";
 //   conformance/lte.
 // - The factory password stays on the device. It is never in a report, so
 //   no reader receives it from Wendy; the operator who entered it knows it.
+// - Modem inventory (sem 2026-12-21) is signed by the device in clear
+//   (LteModemReport.inventory) and visible to device viewers (`device:read`,
+//   GetLteModem). Passwords stay sealed.
 // - A reader needs the permission AND a wrap: `device:lte-credential-read`
 //   on the device (Cloud's gate) and a wrap the device made to one of its
 //   approved sessions (the cryptography). Neither alone reads anything.
@@ -104,10 +107,13 @@ service LteModemService {
   rpc RemoveLteIntent(SignedRequest) returns (RemoveLteIntentResponse) {
     option (wendy.signed_request) = true;
   }
-  // The device's binding and last accepted report. Bearer.
-  // Gate: `device:lte-manage` or `device:lte-credential-read` on the device;
-  // without either, or for an unknown device, PERMISSION_DENIED alike.
-  // The report is returned only when the caller holds
+  // The device's binding, modem inventory and last accepted report. Bearer.
+  // Gate: `device:read`, `device:lte-manage` or `device:lte-credential-read`
+  // on the device; without any, or for an unknown device, PERMISSION_DENIED
+  // alike. state and inventory are returned under the gate. The other
+  // binding fields (intent_id, revision, reader_key_ids, removed_at,
+  // revoked_reader_key_ids) need `device:lte-manage` or
+  // `device:lte-credential-read`. The report is returned only when the caller holds
   // `device:lte-credential-read` on the device AND recipient_key_id is a
   // live approved session of the caller (RecipientKey.approval; revoked or
   // waiting keys never qualify) to which the report carries a wrap.
@@ -131,7 +137,8 @@ service DeviceLteService {
   // accepted again without effect (a retried upload).
   // INVALID_ARGUMENT: credential set without exactly one wrap per reader of
   // the current revision, each to that reader at scope kind 4 with key_id =
-  // credential.key_id; wraps without a credential; no credential when an
+  // credential.key_id; wraps without a credential; an inventory field over
+  // 128 bytes; no credential when an
   // earlier accepted report of this binding carried one (a status-only
   // report never displaces the last confirmed password); state UNSPECIFIED.
   // Cloud keeps the last accepted report per device only. A report never
@@ -245,11 +252,8 @@ message RemoveLteIntentResponse {
 // modem confirmed, labeled with that modem's generation, and may be about an
 // earlier modem.
 //
-// Modem inventory (learned serial and other discovered details):
-// TODO(ruling WDY-4690): signed in clear here, or also sealed to the
-// readers. No field until ruled; the learned identity stays device-only
-// (wendy/agent/apps/v1/lte_modem.proto) meanwhile, and modem_generation is
-// what tells modems apart.
+// The learned modem's inventory travels signed in clear (inventory); the
+// password only sealed (credential).
 message LteModemReport {
   string organization_id = 1;
   // The device's SPIFFE URI; must equal the signing leaf's.
@@ -281,6 +285,22 @@ message LteModemReport {
   uint32 credential_modem_generation = 10;
   // Device clock when the report was made. Display only.
   google.protobuf.Timestamp observed_at = 11;
+  // The learned modem's inventory, as the LTE service read it when it
+  // learned the modem (LteModemHandoffService.LearnModem). Set exactly when
+  // a modem is learned in modem_generation; never about a modem that is not
+  // the bound one (MISMATCH reports the learned modem's).
+  LteModemInventory inventory = 12;
+}
+
+// What the LTE service read from the modem. Each field at most 128 bytes of
+// UTF-8 (Cloud refuses more with INVALID_ARGUMENT); empty when the modem did
+// not tell.
+message LteModemInventory {
+  // The serial the LTE service learned the modem by (for example its IMEI).
+  string serial = 1;
+  string manufacturer = 2;
+  string model = 3;
+  string firmware_revision = 4;
 }
 
 enum LteModemState {
@@ -353,6 +373,14 @@ message GetLteModemResponse {
   // accepts those reports (refusing would stop recovery) and never serves
   // them to such a key. A client that sees any offers the new revision.
   repeated string revoked_reader_key_ids = 8;
+  // The inventory of the last accepted report, as Cloud verified it at
+  // accept (device signature). Unset: no report, or the report has none. A
+  // caller that also gets `report` checks it equals the signed one; a
+  // device viewer without the report sees Cloud's copy, because the signed
+  // report also carries the readers' wraps (above).
+  LteModemInventory inventory = 9;
+  // The modem_generation of that report, which tells modems apart.
+  uint32 inventory_modem_generation = 10;
 }
 
 enum LteBindingState {

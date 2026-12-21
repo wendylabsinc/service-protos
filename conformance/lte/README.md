@@ -49,7 +49,8 @@ each step's `expect` is the outcome of that step.
   identical report (`ok`); queued and old-binding reports after removal
   (`denied`); intent_id reuse; one binding per device; revision order; a
   factory password required on revision 1 and not on reader-only revisions;
-  reader bounds 1..32; one wrap per reader, none without a credential; a
+  reader bounds 1..32; inventory fields up to 128 bytes
+  (`inventory_max_bytes`); one wrap per reader, none without a credential; a
   report without a credential after one of the binding carried one
   (`invalid`), across an explicit replacement too.
 - `device_intent_vectors[]`: the device applying intents and removals after
@@ -82,9 +83,13 @@ each step's `expect` is the outcome of that step.
 Not covered here: the device-signed `ReportLteModem` JWS, which is the
 device-signer profile of `conformance/reqsig` with operation
 `wendycloud.v2.DeviceLteService/ReportLteModem`; the operator-signed relayed
-statements, which follow `conformance/postbox-entry`; and the two open
-rulings marked `TODO(ruling WDY-4690)` in the protos (modem inventory on the
-wire, and how the agent identifies the LTE service app).
+statements, which follow `conformance/postbox-entry`; and the app-scoped
+local socket through which the LTE app reaches the handoff, which is
+WendyOS's existing access (sem 2026-12-21), not part of this contract.
+
+Rulings of sem 2026-12-21 reflected here: inventory is signed in clear and
+visible to device viewers, passwords stay sealed; the agent remembers every
+finished rotation_id of a modem generation, with no counter or cap.
 
 Generation: `go run conformance/lte/generate.go conformance` (Go 1.27,
 standard library). Keys come from `SHA-256(<label>)`; nonces are fixed for

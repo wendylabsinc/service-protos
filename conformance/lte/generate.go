@@ -216,7 +216,8 @@ func named(prev map[string]any, section, name string) map[string]any {
 // (INVALID_ARGUMENT), precondition (FAILED_PRECONDITION), aborted, denied
 // (PERMISSION_DENIED), not_found. readers: how many the intent lists;
 // factory: it carries a factory password; wraps: how many credential wraps
-// the report carries.
+// the report carries; inventory_max_bytes, when given, the longest
+// inventory field (absent = 0).
 type step map[string]any
 
 func set(intent string, rev int, factory, replace bool, readers int, expect string) step {
@@ -226,6 +227,10 @@ func report(intent string, rev, seq int, payload string, credential bool, wraps 
 	return step{"op": "report", "intent_id": intent, "intent_revision": rev, "sequence": seq, "payload": payload,
 		"credential": credential, "wraps": wraps, "expect": expect}
 }
+
+// inv sets the longest inventory field of a report, in bytes.
+func inv(s step, n int) step { s["inventory_max_bytes"] = n; return s }
+
 func remove(intent, expect string) step {
 	return step{"op": "remove", "intent_id": intent, "expect": expect}
 }
@@ -261,6 +266,8 @@ func cloudVectors() []map[string]any {
 		v("credential-survives-explicit-replacement", a1, report(intentA, 1, 2, "confirmed", true, 1, "ok"),
 			set(intentA, 2, true, true, 1, "ok"), report(intentA, 2, 3, "replaced-no-credential", false, 0, "invalid"),
 			report(intentA, 2, 3, "replaced-keeps-credential", true, 1, "ok")),
+		v("inventory-field-at-limit", a1, inv(report(intentA, 1, 1, "p1", false, 0, "ok"), 128)),
+		v("inventory-field-over-limit-invalid", a1, inv(report(intentA, 1, 1, "p1", false, 0, "invalid"), 129)),
 		v("wraps-without-credential-invalid", a1, report(intentA, 1, 1, "p1", false, 1, "invalid")),
 		v("report-without-binding-denied", report(intentA, 1, 1, "p1", false, 0, "denied")),
 		v("remove-unknown-binding-not-found", a1, remove(intentB, "not_found")),

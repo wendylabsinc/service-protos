@@ -667,6 +667,56 @@
       ]
     },
     {
+      "name": "inventory-field-at-limit",
+      "steps": [
+        {
+          "expect": "ok",
+          "factory": true,
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "op": "set",
+          "readers": 1,
+          "replace_modem": false,
+          "revision": 1
+        },
+        {
+          "credential": false,
+          "expect": "ok",
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "intent_revision": 1,
+          "inventory_max_bytes": 128,
+          "op": "report",
+          "payload": "p1",
+          "sequence": 1,
+          "wraps": 0
+        }
+      ]
+    },
+    {
+      "name": "inventory-field-over-limit-invalid",
+      "steps": [
+        {
+          "expect": "ok",
+          "factory": true,
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "op": "set",
+          "readers": 1,
+          "replace_modem": false,
+          "revision": 1
+        },
+        {
+          "credential": false,
+          "expect": "invalid",
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "intent_revision": 1,
+          "inventory_max_bytes": 129,
+          "op": "report",
+          "payload": "p1",
+          "sequence": 1,
+          "wraps": 0
+        }
+      ]
+    },
+    {
       "name": "wraps-without-credential-invalid",
       "steps": [
         {
