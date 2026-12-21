@@ -64,7 +64,11 @@ each step's `expect` is the outcome of that step.
   password received stays recoverable, as `recovery_report`, after removal
   and while a later binding reports without one, to its own readers only;
   the next report with a credential replaces it. No chain without a served
-  report.
+  report. `view` steps give what a caller holding only `device:read` sees
+  (`device_read` false: no permission, `denied`): `modem_state` and
+  `observed_at` of the last accepted report (set on `report` steps as
+  `state`, `observed_at`), only while that report is of the current binding,
+  also before any credential (`""` = unset). Never the report itself.
 - `device_intent_vectors[]`: the device applying intents and removals after
   the postbox checks. `factory` is `none` (unset), `opens` or `fails`.
   `expect` is the entry outcome: `applied`, `duplicate`, `rejected_unwrap`,
@@ -91,7 +95,9 @@ each step's `expect` is the outcome of that step.
   with a pending rotation, a different modem attached before finish,
   fencing by modem_generation after a replacement, FACTORY refused while a
   rotation is pending, and rotation passwords distinct from the factory and
-  rotated ones.
+  rotated ones. FACTORY_PASSWORD_REJECTED is accepted before learning
+  (generation 0), with a rotation pending and after an explicit
+  replacement, and changes nothing.
 - `modem_selection_vectors[]`: which passwords the LTE service may present to
   a modem it found, in order (`attempts`), from the learned identity, the
   found one (`""` = could not identify), the generations of the held

@@ -124,7 +124,9 @@ service LteModemService {
   // The device's binding, modem inventory and last accepted report. Bearer.
   // Gate: `device:read`, `device:lte-manage` or `device:lte-credential-read`
   // on the device; without any, or for an unknown device, PERMISSION_DENIED
-  // alike. state and inventory are returned under the gate. The other
+  // alike. state, inventory, modem_state and observed_at are returned under
+  // the gate: everyone who can see the device sees setup failures and when
+  // the device last reported (sem 2026-12-21). The other
   // binding fields (intent_id, revision, reader_key_ids, removed_at,
   // revoked_reader_key_ids) need `device:lte-manage` or
   // `device:lte-credential-read`. The report is returned only when the caller holds
@@ -343,6 +345,15 @@ enum LteModemState {
   // bound modem: it refused the factory password, or the LTE service did
   // not replace automatically. It got no managed password, nothing changed.
   LTE_MODEM_STATE_MISMATCH = 5;
+  // The modem refused the factory password in a login the LTE service was
+  // allowed to make with it, and no password the device holds for it
+  // authenticated: no modem is learned in this generation (before the first
+  // learning, or after an explicit replacement), or the learned modem
+  // refused its rotated and pending passwords too. Only an explicit refusal
+  // by the modem; never inferred from connectivity, a timeout or a
+  // mismatch (a modem other than the learned one stays MISMATCH). No text,
+  // nothing secret; the credential, if any, is unchanged.
+  LTE_MODEM_STATE_FACTORY_PASSWORD_REJECTED = 6;
 }
 
 message ReportLteModemResponse {}
@@ -409,6 +420,14 @@ message GetLteModemResponse {
   // `report`: a live approved session of the caller with a wrap in it.
   // Checked as `report`, against its own intent_id.
   SignedRequest recovery_report = 11;
+  // Projected by Cloud from the last accepted report, after verifying its
+  // device signature at accept, only when that report is of the current
+  // binding (also before any credential exists). Only these two fields are
+  // projected: never the raw report, a credential, a wrap, a key id or any
+  // other field. Unset: no current binding, or it has not reported yet.
+  LteModemState modem_state = 12;
+  // That report's observed_at (the device clock when it was made).
+  google.protobuf.Timestamp observed_at = 13;
 }
 
 enum LteBindingState {

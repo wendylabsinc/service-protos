@@ -233,6 +233,24 @@ func report(intent string, rev, seq int, payload string, credential bool, wraps 
 // inv sets the longest inventory field of a report, in bytes.
 func inv(s step, n int) step { s["inventory_max_bytes"] = n; return s }
 
+// status sets a report's modem state and observed_at (any label).
+func status(s step, state, observed string) step {
+	s["state"], s["observed_at"] = state, observed
+	return s
+}
+
+// view: what GetLteModem projects to a caller holding only device:read
+// (deviceRead false: no permission at all, PERMISSION_DENIED): the last
+// accepted report's modem_state and observed_at, only when that report is
+// of the current binding ("" = unset). Nothing else of the report.
+func view(deviceRead bool, state, observed string) step {
+	expect := "ok"
+	if !deviceRead {
+		expect = "denied"
+	}
+	return step{"op": "view", "device_read": deviceRead, "modem_state": state, "observed_at": observed, "expect": expect}
+}
+
 // keys names the reader session keys of a set step. Absent: k1..kN for its
 // readers count.
 func keys(s step, k ...string) step { s["reader_keys"] = k; return s }
@@ -303,6 +321,23 @@ func cloudVectors() []map[string]any {
 		v("no-password-ever-no-recovery", a1, report(intentA, 1, 1, "a-status", false, 0, "ok"), remove(intentA, "ok"),
 			keys(set(intentB, 1, true, false, 1, "ok"), "kb"), report(intentB, 1, 1, "b-status", false, 0, "ok"),
 			qualified("k1", "", ""), qualified("kb", "", "")),
+		v("status-before-credential-visible-to-viewers", a1,
+			view(true, "", ""),
+			status(report(intentA, 1, 1, "rejected", false, 0, "ok"), "factory_password_rejected", "t1"),
+			view(true, "factory_password_rejected", "t1"), view(false, "", ""),
+			qualified("k1", "", "")),
+		v("status-follows-last-accepted-report", a1,
+			status(report(intentA, 1, 2, "found", false, 0, "ok"), "factory", "t2"),
+			status(report(intentA, 1, 1, "older", false, 0, "precondition"), "factory_password_rejected", "t1"),
+			view(true, "factory", "t2"),
+			status(report(intentA, 1, 3, "rotated", true, 1, "ok"), "rotated", "t3"),
+			view(true, "rotated", "t3")),
+		v("status-not-from-removed-binding", a1,
+			status(report(intentA, 1, 1, "rejected", false, 0, "ok"), "factory_password_rejected", "t1"),
+			remove(intentA, "ok"), view(true, "", ""),
+			keys(set(intentB, 1, true, false, 1, "ok"), "kb"), view(true, "", ""),
+			status(report(intentA, 1, 2, "late", false, 0, "denied"), "factory", "t2"), view(true, "", ""),
+			status(report(intentB, 1, 1, "b-found", false, 0, "ok"), "factory", "t3"), view(true, "factory", "t3")),
 		v("inventory-field-at-limit", a1, inv(report(intentA, 1, 1, "p1", false, 0, "ok"), 128)),
 		v("inventory-field-over-limit-invalid", a1, inv(report(intentA, 1, 1, "p1", false, 0, "invalid"), 129)),
 		v("wraps-without-credential-invalid", a1, report(intentA, 1, 1, "p1", false, 1, "invalid")),
@@ -468,6 +503,17 @@ func rotationVectors() []map[string]any {
 			st(begin("r2", "P2", 2, "ok"), 2, "B", "P1", 1, "r2")),
 		v("learn-twice-refused",
 			learn("A", 0, false, "ok"), learn("B", 1, false, "precondition"), learn("A", 1, true, "precondition")),
+		v("factory-password-rejected-before-learning",
+			st(step{"op": "report_state", "state": "factory_password_rejected", "generation": 0, "expect": "ok"}, 0, "", "", 0, ""),
+			st(learn("A", 0, false, "ok"), 1, "A", "", 0, "")),
+		v("factory-password-rejected-changes-nothing",
+			learn("A", 0, false, "ok"), begin("r1", "P1", 1, "ok"), finish("r1", "committed", 1, "A", "ok"), begin("r2", "P2", 1, "ok"),
+			st(step{"op": "report_state", "state": "factory_password_rejected", "generation": 1, "expect": "ok"}, 1, "A", "P1", 1, "r2"),
+			step{"op": "report_state", "state": "factory_password_rejected", "generation": 0, "expect": "precondition"}),
+		v("factory-password-rejected-after-explicit-replacement",
+			learn("A", 0, false, "ok"), begin("r1", "P1", 1, "ok"), finish("r1", "committed", 1, "A", "ok"),
+			step{"op": "explicit_replace", "expect": "ok"},
+			st(step{"op": "report_state", "state": "factory_password_rejected", "generation": 2, "expect": "ok"}, 2, "", "P1", 1, "")),
 		v("factory-reset-keeps-last-confirmed",
 			learn("A", 0, false, "ok"), begin("r1", "P1", 1, "ok"), finish("r1", "committed", 1, "A", "ok"), begin("r2", "P2", 1, "ok"),
 			st(step{"op": "report_state", "state": "factory", "generation": 1, "expect": "precondition"}, 1, "A", "P1", 1, "r2"),

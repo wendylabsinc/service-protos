@@ -189,6 +189,9 @@ func cloud(vec map[string]any) int {
 	var last, lastCred string
 	var lastHasCred bool
 	var lastWraps, lastCredWraps []string // keys each report carries a wrap to
+	// The last accepted report's binding, modem state and observed_at: what
+	// device viewers see, only while that binding is current.
+	var lastIntent, lastState, lastObserved string
 	seen := map[string]bool{}
 	steps := vec["steps"].([]any)
 	for i, x := range steps {
@@ -246,10 +249,23 @@ func cloud(vec map[string]any) int {
 				cur.seq, cur.payload = seq, payload
 				cur.hasCred = cur.hasCred || cred
 				last, lastHasCred, lastWraps = payload, cred, nil
+				lastIntent, lastState, lastObserved = intent, str(s["state"]), str(s["observed_at"])
 				if cred {
 					lastWraps = cur.keys // one wrap per reader of the revision
 					lastCred, lastCredWraps = payload, lastWraps
 				}
+			}
+		}
+		if s["op"] == "view" {
+			got = "denied"
+			if s["device_read"].(bool) {
+				got = "ok"
+				state, observed := "", ""
+				if cur != nil && lastIntent == cur.intent {
+					state, observed = lastState, lastObserved
+				}
+				check(state == s["modem_state"] && observed == s["observed_at"], "cloud %s step %d (view): %q %q, want %q %q",
+					vec["name"], i, state, observed, s["modem_state"], s["observed_at"])
 			}
 		}
 		if s["op"] == "read" {
