@@ -54,10 +54,17 @@ each step's `expect` is the outcome of that step.
   (`inventory_max_bytes`); one wrap per reader, none without a credential; a
   report without a credential after one of the binding carried one
   (`invalid`), across an explicit replacement too. `read` steps give what
-  `GetLteModem` serves a qualified reader (`report`, `recovery_report`, by
-  payload): the last sealed password received stays recoverable after
-  removal and while a later binding reports without one, and is replaced by
-  the next report that carries one.
+  `GetLteModem` serves one caller (`report`, `recovery_report` by payload,
+  `""` = unset; `chain` = `chain_der` non-empty). The caller is `key` (its
+  `recipient_key_id`), with or without `device:lte-credential-read`
+  (`permission`) and a live approved session (`approved`). A report is
+  served only with both and a wrap to `key` in it: a report without a
+  credential has no wraps and is never served, to anyone. A `set` step's
+  `reader_keys` names its readers (absent: `k1`..`kN`). The last sealed
+  password received stays recoverable, as `recovery_report`, after removal
+  and while a later binding reports without one, to its own readers only;
+  the next report with a credential replaces it. No chain without a served
+  report.
 - `device_intent_vectors[]`: the device applying intents and removals after
   the postbox checks. `factory` is `none` (unset), `opens` or `fails`.
   `expect` is the entry outcome: `applied`, `duplicate`, `rejected_unwrap`,

@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -177,6 +178,7 @@ func cloud(vec map[string]any) int {
 		intent   string
 		revision int
 		readers  int
+		keys     []string // reader session keys of the current revision
 		seq      int
 		payload  string
 		hasCred  bool // an accepted report of this binding carried a credential
@@ -186,6 +188,7 @@ func cloud(vec map[string]any) int {
 	// carries no credential, the last one that did.
 	var last, lastCred string
 	var lastHasCred bool
+	var lastWraps, lastCredWraps []string // keys each report carries a wrap to
 	seen := map[string]bool{}
 	steps := vec["steps"].([]any)
 	for i, x := range steps {
@@ -208,7 +211,16 @@ func cloud(vec map[string]any) int {
 					cur = &binding{intent: intent}
 					seen[intent] = true
 				}
-				cur.revision, cur.readers = rev, readers
+				cur.revision, cur.readers, cur.keys = rev, readers, nil
+				if k, ok := s["reader_keys"].([]any); ok {
+					for _, x := range k {
+						cur.keys = append(cur.keys, x.(string))
+					}
+				} else {
+					for j := 1; j <= readers; j++ {
+						cur.keys = append(cur.keys, "k"+strconv.Itoa(j))
+					}
+				}
 			}
 		case "remove":
 			if cur == nil || cur.intent != intent {
@@ -233,20 +245,33 @@ func cloud(vec map[string]any) int {
 				got = "ok"
 				cur.seq, cur.payload = seq, payload
 				cur.hasCred = cur.hasCred || cred
-				last, lastHasCred = payload, cred
+				last, lastHasCred, lastWraps = payload, cred, nil
 				if cred {
-					lastCred = payload
+					lastWraps = cur.keys // one wrap per reader of the revision
+					lastCred, lastCredWraps = payload, lastWraps
 				}
 			}
 		}
 		if s["op"] == "read" {
+			// Served only to a caller with the permission, on a live approved
+			// session, to whose key the report carries a wrap. A report
+			// without a credential carries no wraps, so it is never served.
+			serve := func(payload string, wraps []string) string {
+				if payload == "" || !s["permission"].(bool) || !s["approved"].(bool) || !slices.Contains(wraps, str(s["key"])) {
+					return ""
+				}
+				return payload
+			}
+			report := serve(last, lastWraps)
 			recovery := ""
 			if !lastHasCred {
-				recovery = lastCred
+				recovery = serve(lastCred, lastCredWraps)
 			}
+			chain := report != "" || recovery != ""
 			got = "ok"
-			check(last == s["report"] && recovery == s["recovery_report"], "cloud %s step %d (read): report %q recovery %q, want %q %q",
-				vec["name"], i, last, recovery, s["report"], s["recovery_report"])
+			check(report == s["report"] && recovery == s["recovery_report"] && chain == s["chain"],
+				"cloud %s step %d (read): report %q recovery %q chain %v, want %q %q %v",
+				vec["name"], i, report, recovery, chain, s["report"], s["recovery_report"], s["chain"])
 		}
 		check(got == s["expect"], "cloud %s step %d (%s): %s, want %s", vec["name"], i, s["op"], got, s["expect"])
 	}

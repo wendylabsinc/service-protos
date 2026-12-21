@@ -233,11 +233,24 @@ func report(intent string, rev, seq int, payload string, credential bool, wraps 
 // inv sets the longest inventory field of a report, in bytes.
 func inv(s step, n int) step { s["inventory_max_bytes"] = n; return s }
 
-// read: what GetLteModem serves a qualified reader now, by payload ("" =
-// unset).
-func read(report, recovery string) step {
-	return step{"op": "read", "report": report, "recovery_report": recovery, "expect": "ok"}
+// keys names the reader session keys of a set step. Absent: k1..kN for its
+// readers count.
+func keys(s step, k ...string) step { s["reader_keys"] = k; return s }
+
+// read: what GetLteModem serves one caller now. permission: it holds
+// device:lte-credential-read; approved: recipient_key_id is a live approved
+// session of the caller; key: that recipient_key_id. report and
+// recovery_report by payload ("" = unset); chain: chain_der is non-empty.
+// A report is served only to a caller with the permission, approved, whose
+// key the report carries a wrap to, so a report without a credential (no
+// wraps) is never served.
+func read(key string, permission, approved bool, report, recovery string) step {
+	return step{"op": "read", "key": key, "permission": permission, "approved": approved,
+		"report": report, "recovery_report": recovery, "chain": report != "" || recovery != "", "expect": "ok"}
 }
+
+// qualified is a caller with the permission on an approved session holding key.
+func qualified(key, report, recovery string) step { return read(key, true, true, report, recovery) }
 
 func remove(intent, expect string) step {
 	return step{"op": "remove", "intent_id": intent, "expect": expect}
@@ -275,16 +288,21 @@ func cloudVectors() []map[string]any {
 			set(intentA, 2, true, true, 1, "ok"), report(intentA, 2, 3, "replaced-no-credential", false, 0, "invalid"),
 			report(intentA, 2, 3, "replaced-keeps-credential", true, 1, "ok")),
 		v("removal-keeps-last-password", a1, report(intentA, 1, 2, "a-confirmed", true, 1, "ok"), remove(intentA, "ok"),
-			read("a-confirmed", "")),
+			qualified("k1", "a-confirmed", ""),
+			read("k1", false, true, "", ""), read("k1", true, false, "", ""), qualified("kx", "", "")),
 		v("new-binding-status-only-keeps-recovery", a1, report(intentA, 1, 2, "a-confirmed", true, 1, "ok"), remove(intentA, "ok"),
-			set(intentB, 1, true, false, 1, "ok"), report(intentB, 1, 1, "b-status", false, 0, "ok"),
-			read("b-status", "a-confirmed"), report(intentB, 1, 2, "b-status-2", false, 0, "ok"),
-			read("b-status-2", "a-confirmed")),
+			keys(set(intentB, 1, true, false, 1, "ok"), "kb"), report(intentB, 1, 1, "b-status", false, 0, "ok"),
+			qualified("k1", "", "a-confirmed"), qualified("kb", "", ""),
+			read("k1", false, true, "", ""), read("k1", true, false, "", ""), qualified("kx", "", ""),
+			report(intentB, 1, 2, "b-status-2", false, 0, "ok"),
+			qualified("k1", "", "a-confirmed")),
 		v("new-binding-password-replaces-recovery", a1, report(intentA, 1, 2, "a-confirmed", true, 1, "ok"), remove(intentA, "ok"),
-			set(intentB, 1, true, false, 1, "ok"), report(intentB, 1, 1, "b-status", false, 0, "ok"),
-			report(intentB, 1, 2, "b-confirmed", true, 1, "ok"), read("b-confirmed", "")),
+			keys(set(intentB, 1, true, false, 1, "ok"), "kb"), report(intentB, 1, 1, "b-status", false, 0, "ok"),
+			report(intentB, 1, 2, "b-confirmed", true, 1, "ok"),
+			qualified("kb", "b-confirmed", ""), qualified("k1", "", ""), read("kb", false, true, "", "")),
 		v("no-password-ever-no-recovery", a1, report(intentA, 1, 1, "a-status", false, 0, "ok"), remove(intentA, "ok"),
-			set(intentB, 1, true, false, 1, "ok"), report(intentB, 1, 1, "b-status", false, 0, "ok"), read("b-status", "")),
+			keys(set(intentB, 1, true, false, 1, "ok"), "kb"), report(intentB, 1, 1, "b-status", false, 0, "ok"),
+			qualified("k1", "", ""), qualified("kb", "", "")),
 		v("inventory-field-at-limit", a1, inv(report(intentA, 1, 1, "p1", false, 0, "ok"), 128)),
 		v("inventory-field-over-limit-invalid", a1, inv(report(intentA, 1, 1, "p1", false, 0, "invalid"), 129)),
 		v("wraps-without-credential-invalid", a1, report(intentA, 1, 1, "p1", false, 1, "invalid")),
