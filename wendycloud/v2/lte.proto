@@ -104,9 +104,10 @@ service LteModemService {
   }
   // Ends the binding. At accept, before the device hears of it, Cloud
   // refuses every later report for intent_id, queued offline ones included.
-  // It keeps the report it last accepted (GetLteModem), with the last
-  // confirmed password, as the only copy for authorized recovery. Postbox-relayed verbatim to the device, `x5c` only;
-  // held until the pull lists this method.
+  // It keeps the last sealed password it received (GetLteModem, report or
+  // recovery_report) as the only copy for authorized recovery, also after a
+  // later binding of the device starts. Postbox-relayed verbatim to the
+  // device, `x5c` only; held until the pull lists this method.
   // Gate: `device:lte-manage` on the device. NOT_FOUND unless intent_id is
   // the device's current binding.
   // JWS operation "wendycloud.v2.LteModemService/RemoveLteIntent", target.resource
@@ -130,6 +131,7 @@ service LteModemService {
   // live approved session of the caller (RecipientKey.approval; revoked or
   // waiting keys never qualify) to which the report carries a wrap.
   // Otherwise report is unset; the binding fields are still returned.
+  // recovery_report follows the same rule, with its own wraps.
   rpc GetLteModem(GetLteModemRequest) returns (GetLteModemResponse);
 }
 
@@ -153,9 +155,12 @@ service DeviceLteService {
   // 128 bytes; no credential when an
   // earlier accepted report of this binding carried one (a status-only
   // report never displaces the last confirmed password); state UNSPECIFIED.
-  // Cloud keeps the last accepted report per device only. A report never
-  // drops a recoverable password: once one is confirmed, every later report
-  // of the binding carries the last confirmed one (credential).
+  // Cloud keeps, per device, the last accepted report and, while that one
+  // carries no credential, the last accepted report that does (of an
+  // earlier, removed binding: within a binding, once one is confirmed every
+  // later report carries it). Nothing older: a report with a credential
+  // replaces both. So the last sealed password received stays recoverable
+  // (sem 2026-12-21), and no historical copies are kept.
   // payload_type "wendycloud.v2.LteModemReport".
   rpc ReportLteModem(SignedRequest) returns (ReportLteModemResponse) {
     option (wendy.device_signed_request) = true;
@@ -376,8 +381,8 @@ message GetLteModemResponse {
   // of an earlier intent_id than the current binding, until the current one
   // reports.
   SignedRequest report = 6;
-  // Intermediates from the report's signing leaf up to and including the
-  // tenant CA, DER.
+  // Intermediates from the signing leaves of report and recovery_report up
+  // to and including the tenant CA, DER.
   repeated bytes chain_der = 7;
   // Readers of the current revision whose key is no longer a live approved
   // session (revoked, or the member left or lost the permission). The device
@@ -393,6 +398,12 @@ message GetLteModemResponse {
   LteModemInventory inventory = 9;
   // The modem_generation of that report, which tells modems apart.
   uint32 inventory_modem_generation = 10;
+  // Set only while `report` carries no credential: the last accepted report
+  // that does, of an earlier, removed binding (the last sealed password
+  // received, kept for authorized recovery). Served under the same rule as
+  // `report`: a live approved session of the caller with a wrap in it.
+  // Checked as `report`, against its own intent_id.
+  SignedRequest recovery_report = 11;
 }
 
 enum LteBindingState {

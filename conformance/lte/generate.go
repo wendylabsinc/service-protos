@@ -233,6 +233,12 @@ func report(intent string, rev, seq int, payload string, credential bool, wraps 
 // inv sets the longest inventory field of a report, in bytes.
 func inv(s step, n int) step { s["inventory_max_bytes"] = n; return s }
 
+// read: what GetLteModem serves a qualified reader now, by payload ("" =
+// unset).
+func read(report, recovery string) step {
+	return step{"op": "read", "report": report, "recovery_report": recovery, "expect": "ok"}
+}
+
 func remove(intent, expect string) step {
 	return step{"op": "remove", "intent_id": intent, "expect": expect}
 }
@@ -268,6 +274,17 @@ func cloudVectors() []map[string]any {
 		v("credential-survives-explicit-replacement", a1, report(intentA, 1, 2, "confirmed", true, 1, "ok"),
 			set(intentA, 2, true, true, 1, "ok"), report(intentA, 2, 3, "replaced-no-credential", false, 0, "invalid"),
 			report(intentA, 2, 3, "replaced-keeps-credential", true, 1, "ok")),
+		v("removal-keeps-last-password", a1, report(intentA, 1, 2, "a-confirmed", true, 1, "ok"), remove(intentA, "ok"),
+			read("a-confirmed", "")),
+		v("new-binding-status-only-keeps-recovery", a1, report(intentA, 1, 2, "a-confirmed", true, 1, "ok"), remove(intentA, "ok"),
+			set(intentB, 1, true, false, 1, "ok"), report(intentB, 1, 1, "b-status", false, 0, "ok"),
+			read("b-status", "a-confirmed"), report(intentB, 1, 2, "b-status-2", false, 0, "ok"),
+			read("b-status-2", "a-confirmed")),
+		v("new-binding-password-replaces-recovery", a1, report(intentA, 1, 2, "a-confirmed", true, 1, "ok"), remove(intentA, "ok"),
+			set(intentB, 1, true, false, 1, "ok"), report(intentB, 1, 1, "b-status", false, 0, "ok"),
+			report(intentB, 1, 2, "b-confirmed", true, 1, "ok"), read("b-confirmed", "")),
+		v("no-password-ever-no-recovery", a1, report(intentA, 1, 1, "a-status", false, 0, "ok"), remove(intentA, "ok"),
+			set(intentB, 1, true, false, 1, "ok"), report(intentB, 1, 1, "b-status", false, 0, "ok"), read("b-status", "")),
 		v("inventory-field-at-limit", a1, inv(report(intentA, 1, 1, "p1", false, 0, "ok"), 128)),
 		v("inventory-field-over-limit-invalid", a1, inv(report(intentA, 1, 1, "p1", false, 0, "invalid"), 129)),
 		v("wraps-without-credential-invalid", a1, report(intentA, 1, 1, "p1", false, 1, "invalid")),

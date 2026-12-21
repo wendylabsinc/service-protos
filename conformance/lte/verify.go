@@ -182,6 +182,10 @@ func cloud(vec map[string]any) int {
 		hasCred  bool // an accepted report of this binding carried a credential
 	}
 	var cur *binding
+	// Per device, across bindings: the last accepted report and, while it
+	// carries no credential, the last one that did.
+	var last, lastCred string
+	var lastHasCred bool
 	seen := map[string]bool{}
 	steps := vec["steps"].([]any)
 	for i, x := range steps {
@@ -229,7 +233,20 @@ func cloud(vec map[string]any) int {
 				got = "ok"
 				cur.seq, cur.payload = seq, payload
 				cur.hasCred = cur.hasCred || cred
+				last, lastHasCred = payload, cred
+				if cred {
+					lastCred = payload
+				}
 			}
+		}
+		if s["op"] == "read" {
+			recovery := ""
+			if !lastHasCred {
+				recovery = lastCred
+			}
+			got = "ok"
+			check(last == s["report"] && recovery == s["recovery_report"], "cloud %s step %d (read): report %q recovery %q, want %q %q",
+				vec["name"], i, last, recovery, s["report"], s["recovery_report"])
 		}
 		check(got == s["expect"], "cloud %s step %d (%s): %s, want %s", vec["name"], i, s["op"], got, s["expect"])
 	}

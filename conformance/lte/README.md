@@ -53,7 +53,11 @@ each step's `expect` is the outcome of that step.
   reader bounds 1..32; inventory fields up to 128 bytes
   (`inventory_max_bytes`); one wrap per reader, none without a credential; a
   report without a credential after one of the binding carried one
-  (`invalid`), across an explicit replacement too.
+  (`invalid`), across an explicit replacement too. `read` steps give what
+  `GetLteModem` serves a qualified reader (`report`, `recovery_report`, by
+  payload): the last sealed password received stays recoverable after
+  removal and while a later binding reports without one, and is replaced by
+  the next report that carries one.
 - `device_intent_vectors[]`: the device applying intents and removals after
   the postbox checks. `factory` is `none` (unset), `opens` or `fails`.
   `expect` is the entry outcome: `applied`, `duplicate`, `rejected_unwrap`,
