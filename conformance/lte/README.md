@@ -63,8 +63,9 @@ each step's `expect` is the outcome of that step.
   `explicit_replace` and `remove`. The store's factory password is
   `FACTORY`. `after`, when present, is the store after the step. Covers: no
   second pending rotation while one is unresolved, retries of begin and
-  finish, a delayed begin that cannot reopen the last finished rotation
-  (committed or abandoned), a finish refused unless its fresh login reached
+  finish, a delayed begin that cannot reopen any rotation finished in the
+  modem generation (committed or abandoned, after later rotations of either
+  outcome and restarts; an earlier generation's is fenced), a finish refused unless its fresh login reached
   the learned modem (`logged_in_modem`, as the WendyOS store's `loggedIn`), a stale finish that cannot confirm
   a later rotation, a restart
   with a pending rotation, a different modem attached before finish,

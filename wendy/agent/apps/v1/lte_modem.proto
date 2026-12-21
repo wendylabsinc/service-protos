@@ -15,9 +15,10 @@ option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/ltemodempb";
 //
 // Store, per binding: the factory password, the last confirmed rotated
 // password and the generation of the modem that confirmed it, the pending
-// rotation, the last finished rotation and its outcome, the learned modem
-// and its generation, the report sequence and the queued report. Device-only: sealed at rest with a key that never
-// leaves the device (the mechanism is WendyOS's), never written in clear,
+// rotation, the rotation_ids finished in the current modem generation (the
+// last one with its outcome), the learned modem and its generation, the
+// report sequence and the queued report. Device-only: sealed at rest with a
+// key that never leaves the device (the mechanism is WendyOS's), never written in clear,
 // never logged, never given to another app. Only the rotated password leaves
 // the device, sealed to the readers in a report; the factory password never
 // does. A write returns only after its change is durable, so a reboot or
@@ -60,10 +61,17 @@ service LteModemHandoffService {
   // FAILED_PRECONDITION: no learned modem; a pending rotation with another
   // rotation_id is unresolved (finish it first: the modem may already hold
   // it). The same rotation_id with the same password again is OK without
-  // effect (a retry); with another password, INVALID_ARGUMENT. The last
-  // finished rotation_id is INVALID_ARGUMENT: a delayed begin never reopens
-  // a rotation that was committed or abandoned (rotation_ids are unique per
-  // rotation, so no rotation reuses one). A password
+  // effect (a retry); with another password, INVALID_ARGUMENT. A
+  // rotation_id finished in this modem generation is INVALID_ARGUMENT,
+  // whatever its outcome and however many rotations and restarts came
+  // after it: a delayed begin never reopens a finished rotation. One from
+  // an earlier generation is refused by the modem_generation fence, so the
+  // agent clears the finished ids when the generation changes
+  // (rotation_ids are unique per rotation, so no rotation reuses one).
+  // TODO(ruling WDY-4690): the finished ids grow by one per rotation within
+  // a generation. Bounding them exactly needs a product or API choice (a
+  // cap on rotations per modem generation, or rotation_ids the agent can
+  // order); until ruled, none is assumed. A password
   // equal to the factory password or to the rotated password is
   // INVALID_ARGUMENT, so only a password this service generated can become
   // the rotated one, and the factory password never enters a report.

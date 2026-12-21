@@ -1773,6 +1773,322 @@
       ]
     },
     {
+      "name": "abandoned-not-reopened-after-later-abandon-and-restart",
+      "steps": [
+        {
+          "expect": "ok",
+          "generation": 0,
+          "modem": "A",
+          "op": "learn",
+          "replace": false
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "abandoned",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P2",
+          "rotation_id": "r2"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "abandoned",
+          "rotation_id": "r2"
+        },
+        {
+          "expect": "ok",
+          "op": "restart"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "",
+            "rotated_generation": 0
+          },
+          "expect": "invalid",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "",
+            "rotated_generation": 0
+          },
+          "expect": "invalid",
+          "generation": 1,
+          "op": "begin",
+          "password": "P2",
+          "rotation_id": "r2"
+        }
+      ]
+    },
+    {
+      "name": "abandoned-not-reopened-after-later-commit-and-restart",
+      "steps": [
+        {
+          "expect": "ok",
+          "generation": 0,
+          "modem": "A",
+          "op": "learn",
+          "replace": false
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "abandoned",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P2",
+          "rotation_id": "r2"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r2"
+        },
+        {
+          "expect": "ok",
+          "op": "restart"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "P2",
+            "rotated_generation": 1
+          },
+          "expect": "invalid",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "r3",
+            "rotated": "P2",
+            "rotated_generation": 1
+          },
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P3",
+          "rotation_id": "r3"
+        }
+      ]
+    },
+    {
+      "name": "committed-not-reopened-after-later-rotation-and-restart",
+      "steps": [
+        {
+          "expect": "ok",
+          "generation": 0,
+          "modem": "A",
+          "op": "learn",
+          "replace": false
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P2",
+          "rotation_id": "r2"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "abandoned",
+          "rotation_id": "r2"
+        },
+        {
+          "expect": "ok",
+          "op": "restart"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "P1",
+            "rotated_generation": 1
+          },
+          "expect": "invalid",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        }
+      ]
+    },
+    {
+      "name": "committed-not-reopened-after-later-commit-and-restart",
+      "steps": [
+        {
+          "expect": "ok",
+          "generation": 0,
+          "modem": "A",
+          "op": "learn",
+          "replace": false
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P2",
+          "rotation_id": "r2"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r2"
+        },
+        {
+          "expect": "ok",
+          "op": "restart"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "P2",
+            "rotated_generation": 1
+          },
+          "expect": "invalid",
+          "generation": 1,
+          "op": "begin",
+          "password": "P9",
+          "rotation_id": "r1"
+        }
+      ]
+    },
+    {
+      "name": "earlier-generation-begin-fenced",
+      "steps": [
+        {
+          "expect": "ok",
+          "generation": 0,
+          "modem": "A",
+          "op": "learn",
+          "replace": false
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "abandoned",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "modem": "B",
+          "op": "learn",
+          "replace": true
+        },
+        {
+          "after": {
+            "generation": 2,
+            "learned": "B",
+            "pending": "",
+            "rotated": "",
+            "rotated_generation": 0
+          },
+          "expect": "precondition",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        }
+      ]
+    },
+    {
       "name": "finish-needs-login-to-learned-modem",
       "steps": [
         {

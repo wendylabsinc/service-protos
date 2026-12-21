@@ -274,9 +274,12 @@ type store struct {
 	rotated    string
 	rotatedGen int
 	pend       *pending
-	// The last finished rotation and its outcome, as the WendyOS store
-	// keeps them: a retried finish of it is a no-op, a begin of it refused.
+	// The last finished rotation and its outcome: a retried finish of it is
+	// a no-op.
 	finishedID, finishedOutcome string
+	// Every rotation_id finished in this modem generation: a begin of any of
+	// them is refused. Cleared when the generation changes.
+	finished map[string]bool
 }
 
 func rotation(vec map[string]any) int {
@@ -307,8 +310,8 @@ func (st *store) do(s map[string]any) string {
 		*st = store{}
 		return "ok"
 	case "explicit_replace":
-		st.learned, st.pend = "", nil
-		st.generation++
+		st.learned = ""
+		st.newGeneration()
 		return "ok"
 	}
 	if !st.live || num(s["generation"]) != st.generation {
@@ -328,8 +331,7 @@ func (st *store) do(s map[string]any) string {
 			if st.learned == "" || modem == st.learned {
 				return "precondition"
 			}
-			st.generation++
-			st.pend = nil
+			st.newGeneration()
 		}
 		st.learned = modem
 	case "begin":
@@ -344,7 +346,7 @@ func (st *store) do(s map[string]any) string {
 			return "invalid"
 		case st.pend != nil:
 			return "precondition"
-		case id == st.finishedID, pw == factoryPassword, pw == st.rotated:
+		case st.finished[id], pw == factoryPassword, pw == st.rotated:
 			return "invalid" // never reopen a finished rotation
 		}
 		st.pend = &pending{id, pw}
@@ -362,12 +364,23 @@ func (st *store) do(s map[string]any) string {
 			st.rotated, st.rotatedGen = st.pend.password, st.generation
 		}
 		st.finishedID, st.finishedOutcome, st.pend = id, outcome, nil
+		if st.finished == nil {
+			st.finished = map[string]bool{}
+		}
+		st.finished[id] = true
 	case "report_state":
 		if s["state"] == "factory" && st.pend != nil {
 			return "precondition"
 		}
 	}
 	return "ok"
+}
+
+// newGeneration: the learned modem changed or was cleared. Its pending and
+// finished rotations go with it; begins of them are fenced by generation.
+func (st *store) newGeneration() {
+	st.generation++
+	st.pend, st.finished, st.finishedID, st.finishedOutcome = nil, nil, "", ""
 }
 
 // ---------- LTE service: which passwords a modem may see ----------
