@@ -108,9 +108,10 @@ each step's `expect` is the outcome of that step.
 Not covered here: the device-signed `ReportLteModem` JWS, which is the
 device-signer profile of `conformance/reqsig` with operation
 `wendycloud.v2.DeviceLteService/ReportLteModem`; the operator-signed relayed
-statements, which follow `conformance/postbox-entry`; and the app-scoped
-local socket through which the LTE app reaches the handoff, which is
-WendyOS's existing access (sem 2026-12-21), not part of this contract.
+statements, which follow `conformance/postbox-entry`; and the per-app
+local socket through which the Wendy-signed LTE service app reaches the
+handoff, with how the agent verifies that app before granting it, which are
+WendyOS's, outside this contract (`lte_modem.proto`).
 
 Rulings of sem 2026-12-21 reflected here: inventory is signed in clear and
 visible to device viewers, passwords stay sealed; the agent remembers every
