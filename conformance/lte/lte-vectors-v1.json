@@ -570,6 +570,103 @@
       ]
     },
     {
+      "name": "status-only-after-credential-invalid",
+      "steps": [
+        {
+          "expect": "ok",
+          "factory": true,
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "op": "set",
+          "readers": 1,
+          "replace_modem": false,
+          "revision": 1
+        },
+        {
+          "credential": true,
+          "expect": "ok",
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "intent_revision": 1,
+          "op": "report",
+          "payload": "confirmed",
+          "sequence": 2,
+          "wraps": 1
+        },
+        {
+          "credential": false,
+          "expect": "invalid",
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "intent_revision": 1,
+          "op": "report",
+          "payload": "status-only",
+          "sequence": 3,
+          "wraps": 0
+        },
+        {
+          "credential": true,
+          "expect": "ok",
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "intent_revision": 1,
+          "op": "report",
+          "payload": "status-with-credential",
+          "sequence": 3,
+          "wraps": 1
+        }
+      ]
+    },
+    {
+      "name": "credential-survives-explicit-replacement",
+      "steps": [
+        {
+          "expect": "ok",
+          "factory": true,
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "op": "set",
+          "readers": 1,
+          "replace_modem": false,
+          "revision": 1
+        },
+        {
+          "credential": true,
+          "expect": "ok",
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "intent_revision": 1,
+          "op": "report",
+          "payload": "confirmed",
+          "sequence": 2,
+          "wraps": 1
+        },
+        {
+          "expect": "ok",
+          "factory": true,
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "op": "set",
+          "readers": 1,
+          "replace_modem": true,
+          "revision": 2
+        },
+        {
+          "credential": false,
+          "expect": "invalid",
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "intent_revision": 2,
+          "op": "report",
+          "payload": "replaced-no-credential",
+          "sequence": 3,
+          "wraps": 0
+        },
+        {
+          "credential": true,
+          "expect": "ok",
+          "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+          "intent_revision": 2,
+          "op": "report",
+          "payload": "replaced-keeps-credential",
+          "sequence": 3,
+          "wraps": 1
+        }
+      ]
+    },
+    {
       "name": "wraps-without-credential-invalid",
       "steps": [
         {
@@ -1426,6 +1523,7 @@
           },
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1525,6 +1623,7 @@
         {
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "abandoned",
           "rotation_id": "r1"
@@ -1539,6 +1638,7 @@
         {
           "expect": "precondition",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1553,6 +1653,7 @@
           },
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "abandoned",
           "rotation_id": "r1"
@@ -1567,9 +1668,164 @@
           },
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r2"
+        }
+      ]
+    },
+    {
+      "name": "begin-cannot-reopen-abandoned",
+      "steps": [
+        {
+          "expect": "ok",
+          "generation": 0,
+          "modem": "A",
+          "op": "learn",
+          "replace": false
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "abandoned",
+          "rotation_id": "r1"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "",
+            "rotated_generation": 0
+          },
+          "expect": "invalid",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "",
+            "rotated_generation": 0
+          },
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "abandoned",
+          "rotation_id": "r1"
+        }
+      ]
+    },
+    {
+      "name": "begin-cannot-reopen-committed",
+      "steps": [
+        {
+          "expect": "ok",
+          "generation": 0,
+          "modem": "A",
+          "op": "learn",
+          "replace": false
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r1"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "P1",
+            "rotated_generation": 1
+          },
+          "expect": "invalid",
+          "generation": 1,
+          "op": "begin",
+          "password": "P9",
+          "rotation_id": "r1"
+        }
+      ]
+    },
+    {
+      "name": "finish-needs-login-to-learned-modem",
+      "steps": [
+        {
+          "expect": "ok",
+          "generation": 0,
+          "modem": "A",
+          "op": "learn",
+          "replace": false
+        },
+        {
+          "expect": "ok",
+          "generation": 1,
+          "op": "begin",
+          "password": "P1",
+          "rotation_id": "r1"
+        },
+        {
+          "expect": "precondition",
+          "generation": 1,
+          "logged_in_modem": "B",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r1"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "r1",
+            "rotated": "",
+            "rotated_generation": 0
+          },
+          "expect": "precondition",
+          "generation": 1,
+          "logged_in_modem": "",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r1"
+        },
+        {
+          "after": {
+            "generation": 1,
+            "learned": "A",
+            "pending": "",
+            "rotated": "P1",
+            "rotated_generation": 1
+          },
+          "expect": "ok",
+          "generation": 1,
+          "logged_in_modem": "A",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r1"
         }
       ]
     },
@@ -1593,6 +1849,7 @@
         {
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1607,6 +1864,7 @@
           },
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1651,6 +1909,7 @@
           },
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1692,6 +1951,14 @@
           "state": "mismatch"
         },
         {
+          "expect": "precondition",
+          "generation": 1,
+          "logged_in_modem": "B",
+          "op": "finish",
+          "outcome": "committed",
+          "rotation_id": "r1"
+        },
+        {
           "after": {
             "generation": 1,
             "learned": "A",
@@ -1701,6 +1968,7 @@
           },
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1727,6 +1995,7 @@
         {
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1759,6 +2028,7 @@
         {
           "expect": "precondition",
           "generation": 1,
+          "logged_in_modem": "B",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r2"
@@ -1806,6 +2076,7 @@
         {
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1911,6 +2182,7 @@
         {
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -1938,6 +2210,7 @@
         {
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "abandoned",
           "rotation_id": "r2"
@@ -1984,6 +2257,7 @@
         {
           "expect": "ok",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"
@@ -2035,6 +2309,7 @@
         {
           "expect": "precondition",
           "generation": 1,
+          "logged_in_modem": "A",
           "op": "finish",
           "outcome": "committed",
           "rotation_id": "r1"

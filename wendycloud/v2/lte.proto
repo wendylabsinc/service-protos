@@ -131,7 +131,9 @@ service DeviceLteService {
   // accepted again without effect (a retried upload).
   // INVALID_ARGUMENT: credential set without exactly one wrap per reader of
   // the current revision, each to that reader at scope kind 4 with key_id =
-  // credential.key_id; wraps without a credential; state UNSPECIFIED.
+  // credential.key_id; wraps without a credential; no credential when an
+  // earlier accepted report of this binding carried one (a status-only
+  // report never displaces the last confirmed password); state UNSPECIFIED.
   // Cloud keeps the last accepted report per device only. A report never
   // drops a recoverable password: once one is confirmed, every later report
   // of the binding carries the last confirmed one (credential).

@@ -49,7 +49,9 @@ each step's `expect` is the outcome of that step.
   identical report (`ok`); queued and old-binding reports after removal
   (`denied`); intent_id reuse; one binding per device; revision order; a
   factory password required on revision 1 and not on reader-only revisions;
-  reader bounds 1..32; one wrap per reader, none without a credential.
+  reader bounds 1..32; one wrap per reader, none without a credential; a
+  report without a credential after one of the binding carried one
+  (`invalid`), across an explicit replacement too.
 - `device_intent_vectors[]`: the device applying intents and removals after
   the postbox checks. `factory` is `none` (unset), `opens` or `fails`.
   `expect` is the entry outcome: `applied`, `duplicate`, `rejected_unwrap`,
@@ -61,7 +63,10 @@ each step's `expect` is the outcome of that step.
   `explicit_replace` and `remove`. The store's factory password is
   `FACTORY`. `after`, when present, is the store after the step. Covers: no
   second pending rotation while one is unresolved, retries of begin and
-  finish, a stale finish that cannot confirm a later rotation, a restart
+  finish, a delayed begin that cannot reopen the last finished rotation
+  (committed or abandoned), a finish refused unless its fresh login reached
+  the learned modem (`logged_in_modem`, as the WendyOS store's `loggedIn`), a stale finish that cannot confirm
+  a later rotation, a restart
   with a pending rotation, a different modem attached before finish,
   fencing by modem_generation after a replacement, FACTORY refused while a
   rotation is pending, and rotation passwords distinct from the factory and

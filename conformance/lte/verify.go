@@ -167,6 +167,7 @@ func cloud(vec map[string]any) int {
 		readers  int
 		seq      int
 		payload  string
+		hasCred  bool // an accepted report of this binding carried a credential
 	}
 	var cur *binding
 	seen := map[string]bool{}
@@ -209,11 +210,12 @@ func cloud(vec map[string]any) int {
 				got = "aborted"
 			case seq < cur.seq, seq == cur.seq && payload != cur.payload:
 				got = "precondition"
-			case cred && wraps != cur.readers, !cred && wraps != 0:
+			case cred && wraps != cur.readers, !cred && wraps != 0, !cred && cur.hasCred:
 				got = "invalid"
 			default:
 				got = "ok"
 				cur.seq, cur.payload = seq, payload
+				cur.hasCred = cur.hasCred || cred
 			}
 		}
 		check(got == s["expect"], "cloud %s step %d (%s): %s, want %s", vec["name"], i, s["op"], got, s["expect"])
@@ -272,11 +274,13 @@ type store struct {
 	rotated    string
 	rotatedGen int
 	pend       *pending
-	finished   map[string]string // rotation_id -> outcome
+	// The last finished rotation and its outcome, as the WendyOS store
+	// keeps them: a retried finish of it is a no-op, a begin of it refused.
+	finishedID, finishedOutcome string
 }
 
 func rotation(vec map[string]any) int {
-	st := &store{live: true, finished: map[string]string{}}
+	st := &store{live: true}
 	steps := vec["steps"].([]any)
 	for i, x := range steps {
 		s := x.(map[string]any)
@@ -300,7 +304,7 @@ func (st *store) do(s map[string]any) string {
 	case "restart":
 		return "ok" // the store is durable: nothing changes
 	case "remove":
-		*st = store{finished: map[string]string{}}
+		*st = store{}
 		return "ok"
 	case "explicit_replace":
 		st.learned, st.pend = "", nil
@@ -333,26 +337,31 @@ func (st *store) do(s map[string]any) string {
 		switch {
 		case st.learned == "":
 			return "precondition"
-		case pw == factoryPassword || pw == st.rotated:
+		case st.pend != nil && st.pend.id == id:
+			if st.pend.password == pw {
+				return "ok" // a retry
+			}
 			return "invalid"
-		case st.pend != nil && st.pend.id != id:
+		case st.pend != nil:
 			return "precondition"
-		case st.pend != nil && st.pend.password != pw:
-			return "invalid"
+		case id == st.finishedID, pw == factoryPassword, pw == st.rotated:
+			return "invalid" // never reopen a finished rotation
 		}
 		st.pend = &pending{id, pw}
 	case "finish":
-		id, outcome := str(s["rotation_id"]), str(s["outcome"])
-		if st.pend == nil || st.pend.id != id {
-			if st.finished[id] == outcome {
-				return "ok" // a retry
-			}
+		id, outcome, loggedIn := str(s["rotation_id"]), str(s["outcome"]), str(s["logged_in_modem"])
+		switch {
+		case id == st.finishedID && outcome == st.finishedOutcome:
+			return "ok" // a retry
+		case st.pend == nil || st.pend.id != id:
 			return "precondition"
+		case loggedIn == "" || loggedIn != st.learned:
+			return "precondition" // the fresh login did not reach the learned modem
 		}
 		if outcome == "committed" {
 			st.rotated, st.rotatedGen = st.pend.password, st.generation
 		}
-		st.finished[id], st.pend = outcome, nil
+		st.finishedID, st.finishedOutcome, st.pend = id, outcome, nil
 	case "report_state":
 		if s["state"] == "factory" && st.pend != nil {
 			return "precondition"
