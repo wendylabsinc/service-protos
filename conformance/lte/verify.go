@@ -1,0 +1,383 @@
+//go:build ignore
+
+// Checks conformance/lte/lte-vectors-v1.json (WDY-4690): every crypto vector
+// opens or fails as labeled, and a reference implementation of the rules in
+// wendycloud/v2/lte.proto and wendy/agent/apps/v1/lte_modem.proto produces
+// every expected outcome. Go standard library only (Go 1.27+).
+// Run: go run conformance/lte/verify.go conformance
+package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hpke"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+)
+
+const factoryPassword = "FACTORY" // the rotation_vectors store's factory password
+
+var failures int
+
+func check(ok bool, format string, a ...any) {
+	if !ok {
+		failures++
+		fmt.Printf("FAIL "+format+"\n", a...)
+	}
+}
+
+func unhex(v any) []byte {
+	b, err := hex.DecodeString(v.(string))
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func lp(b []byte, fields ...string) []byte {
+	for _, f := range fields {
+		b = append(binary.BigEndian.AppendUint16(b, uint16(len(f))), f...)
+	}
+	return b
+}
+
+func num(v any) int { return int(v.(float64)) }
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func main() {
+	raw, err := os.ReadFile(filepath.Join(os.Args[1], "lte", "lte-vectors-v1.json"))
+	if err != nil {
+		panic(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		panic(err)
+	}
+	crypto(doc)
+	n := 0
+	for _, section := range []struct {
+		name string
+		run  func(map[string]any) int
+	}{{"cloud_report_vectors", cloud}, {"device_intent_vectors", deviceApply}, {"rotation_vectors", rotation}} {
+		for _, x := range doc[section.name].([]any) {
+			n += section.run(x.(map[string]any))
+		}
+	}
+	for _, x := range doc["modem_selection_vectors"].([]any) {
+		v := x.(map[string]any)
+		want := []string{}
+		for _, a := range v["attempts"].([]any) {
+			want = append(want, a.(string))
+		}
+		got := selectPasswords(str(v["learned"]), str(v["found"]), num(v["generation"]), num(v["rotated_generation"]), num(v["pending_generation"]), v["auto_replace"].(bool))
+		check(reflect.DeepEqual(got, want), "%s: attempts %v, want %v", v["name"], got, want)
+		n++
+	}
+	if failures > 0 {
+		fmt.Printf("%d failures\n", failures)
+		os.Exit(1)
+	}
+	fmt.Printf("ok: crypto vectors and %d rule steps\n", n)
+}
+
+// ---------- crypto ----------
+
+func crypto(doc map[string]any) {
+	m := doc["material"].(map[string]any)
+	kem := hpke.MLKEM768X25519()
+	keys := map[string]hpke.PrivateKey{}
+	for _, who := range []string{"device", "reader"} {
+		k, err := kem.DeriveKeyPair(unhex(m[who+"_kem_ikm_hex"]))
+		if err != nil {
+			panic(err)
+		}
+		id := sha256.Sum256(k.PublicKey().Bytes())
+		check(hex.EncodeToString(id[:]) == m[who+"_key_id"], "%s key id", who)
+		keys[who] = k
+	}
+	for section, who := range map[string]string{"factory_vectors": "device", "credential_vectors": "reader"} {
+		for _, x := range doc[section].([]any) {
+			v := x.(map[string]any)
+			outcome, pw := open(v, keys[who])
+			check(outcome == v["expect"], "%s %s: %s, want %s", section, v["name"], outcome, v["expect"])
+			if outcome == "valid" {
+				check(pw == v["password"], "%s %s: password", section, v["name"])
+			}
+		}
+	}
+}
+
+// open rebuilds the wrap info and AAD from the vector's bindings (never from
+// its hex copies), then opens: "unwrap" if the wrap refuses, "seal" if the
+// password refuses, else "valid".
+func open(v map[string]any, key hpke.PrivateKey) (string, string) {
+	w := v["wrap_binding"].(map[string]any)
+	if w["scope_kind"].(float64) != 4 && w["scope_kind"].(float64) != 5 || w["recipient_kind"].(float64) == 3 {
+		return "unwrap", "" // only LTE scopes, never a custodian
+	}
+	info := append(lp([]byte("wendy-registry-wrap-v1"), str(w["organization_id"])), byte(num(w["scope_kind"])))
+	info = append(lp(info, str(w["scope_id"]), str(w["key_id"])), byte(num(w["recipient_kind"])))
+	info = lp(info, str(w["recipient"]), str(w["recipient_key_id"]))
+	check(hex.EncodeToString(info) == v["wrap_info_hex"], "%s: wrap info layout", v["name"])
+	r, err := hpke.NewRecipient(unhex(v["enc_hex"]), key, hpke.HKDFSHA256(), hpke.AES256GCM(), info)
+	if err != nil {
+		return "unwrap", ""
+	}
+	k, err := r.Open(nil, unhex(v["wrap_ciphertext_hex"]))
+	if err != nil {
+		return "unwrap", ""
+	}
+	if id := sha256.Sum256(k); hex.EncodeToString(id[:]) != w["key_id"] {
+		return "unwrap", ""
+	}
+	s := v["seal_binding"].(map[string]any)
+	aad := lp([]byte(str(s["label"])), str(s["organization_id"]), str(s["device"]), str(s["intent_id"]), strconv.Itoa(num(s["counter"])), str(s["key_id"]))
+	check(hex.EncodeToString(aad) == v["aad_hex"], "%s: aad layout", v["name"])
+	g, _ := cipher.NewGCM(must(aes.NewCipher(k)))
+	pt, err := g.Open(nil, unhex(v["nonce_hex"]), unhex(v["ciphertext_hex"]), aad)
+	if err != nil {
+		return "seal", ""
+	}
+	return "valid", string(pt)
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// ---------- Cloud: SetLteIntent, RemoveLteIntent, ReportLteModem ----------
+
+func cloud(vec map[string]any) int {
+	type binding struct {
+		intent   string
+		revision int
+		readers  int
+		seq      int
+		payload  string
+	}
+	var cur *binding
+	seen := map[string]bool{}
+	steps := vec["steps"].([]any)
+	for i, x := range steps {
+		s := x.(map[string]any)
+		intent := str(s["intent_id"])
+		var got string
+		switch s["op"] {
+		case "set":
+			rev, readers := num(s["revision"]), num(s["readers"])
+			switch {
+			case rev == 1 && !s["factory"].(bool), rev == 1 && s["replace_modem"].(bool), readers < 1 || readers > 32:
+				got = "invalid"
+			case cur != nil && cur.intent != intent, cur == nil && seen[intent]:
+				got = "precondition"
+			case cur == nil && rev != 1, cur != nil && rev != cur.revision+1:
+				got = "aborted"
+			default:
+				got = "ok"
+				if cur == nil {
+					cur = &binding{intent: intent}
+					seen[intent] = true
+				}
+				cur.revision, cur.readers = rev, readers
+			}
+		case "remove":
+			if cur == nil || cur.intent != intent {
+				got = "not_found"
+			} else {
+				got, cur = "ok", nil
+			}
+		case "report":
+			seq, payload := num(s["sequence"]), str(s["payload"])
+			cred, wraps := s["credential"].(bool), num(s["wraps"])
+			switch {
+			case cur == nil || cur.intent != intent:
+				got = "denied"
+			case num(s["intent_revision"]) != cur.revision:
+				got = "aborted"
+			case seq < cur.seq, seq == cur.seq && payload != cur.payload:
+				got = "precondition"
+			case cred && wraps != cur.readers, !cred && wraps != 0:
+				got = "invalid"
+			default:
+				got = "ok"
+				cur.seq, cur.payload = seq, payload
+			}
+		}
+		check(got == s["expect"], "cloud %s step %d (%s): %s, want %s", vec["name"], i, s["op"], got, s["expect"])
+	}
+	return len(steps)
+}
+
+// ---------- Device: apply LteModemIntent and LteModemRemoval ----------
+
+func deviceApply(vec map[string]any) int {
+	current, applied, hasFactory := "", 0, false
+	removed := map[string]bool{}
+	steps := vec["steps"].([]any)
+	for i, x := range steps {
+		s := x.(map[string]any)
+		intent := str(s["intent_id"])
+		var got string
+		if s["op"] == "remove" {
+			if intent == current {
+				current, applied, hasFactory = "", 0, false
+			}
+			removed[intent], got = true, "applied"
+		} else {
+			rev, factory, readers := num(s["revision"]), str(s["factory"]), num(s["readers"])
+			switch {
+			case removed[intent]:
+				got = "rejected_stale"
+			case current != "" && current != intent:
+				got = "rejected_target"
+			case current == intent && rev == applied:
+				got = "duplicate"
+			case current == intent && rev < applied:
+				got = "rejected_stale"
+			case factory == "fails", factory == "none" && !(current == intent && hasFactory),
+				readers < 1 || readers > 32, s["duplicate_reader"].(bool):
+				got = "rejected_unwrap"
+			default:
+				got = "applied"
+				current, applied = intent, rev
+				hasFactory = hasFactory || factory == "opens"
+			}
+		}
+		check(got == s["expect"], "device %s step %d: %s, want %s", vec["name"], i, got, s["expect"])
+	}
+	return len(steps)
+}
+
+// ---------- Agent store: the handoff writes ----------
+
+type pending struct{ id, password string }
+
+type store struct {
+	live       bool
+	learned    string
+	generation int
+	rotated    string
+	rotatedGen int
+	pend       *pending
+	finished   map[string]string // rotation_id -> outcome
+}
+
+func rotation(vec map[string]any) int {
+	st := &store{live: true, finished: map[string]string{}}
+	steps := vec["steps"].([]any)
+	for i, x := range steps {
+		s := x.(map[string]any)
+		got := st.do(s)
+		check(got == s["expect"], "rotation %s step %d (%s): %s, want %s", vec["name"], i, s["op"], got, s["expect"])
+		if want, ok := s["after"].(map[string]any); ok {
+			p := ""
+			if st.pend != nil {
+				p = st.pend.id
+			}
+			have := map[string]any{"generation": float64(st.generation), "learned": st.learned, "rotated": st.rotated,
+				"rotated_generation": float64(st.rotatedGen), "pending": p}
+			check(reflect.DeepEqual(have, want), "rotation %s step %d: state %v, want %v", vec["name"], i, have, want)
+		}
+	}
+	return len(steps)
+}
+
+func (st *store) do(s map[string]any) string {
+	switch s["op"] {
+	case "restart":
+		return "ok" // the store is durable: nothing changes
+	case "remove":
+		*st = store{finished: map[string]string{}}
+		return "ok"
+	case "explicit_replace":
+		st.learned, st.pend = "", nil
+		st.generation++
+		return "ok"
+	}
+	if !st.live || num(s["generation"]) != st.generation {
+		return "precondition" // fence: intent_id and modem_generation
+	}
+	switch s["op"] {
+	case "learn":
+		modem := str(s["modem"])
+		if !s["replace"].(bool) {
+			if st.learned != "" {
+				return "precondition"
+			}
+			if st.generation == 0 {
+				st.generation = 1
+			}
+		} else {
+			if st.learned == "" || modem == st.learned {
+				return "precondition"
+			}
+			st.generation++
+			st.pend = nil
+		}
+		st.learned = modem
+	case "begin":
+		id, pw := str(s["rotation_id"]), str(s["password"])
+		switch {
+		case st.learned == "":
+			return "precondition"
+		case pw == factoryPassword || pw == st.rotated:
+			return "invalid"
+		case st.pend != nil && st.pend.id != id:
+			return "precondition"
+		case st.pend != nil && st.pend.password != pw:
+			return "invalid"
+		}
+		st.pend = &pending{id, pw}
+	case "finish":
+		id, outcome := str(s["rotation_id"]), str(s["outcome"])
+		if st.pend == nil || st.pend.id != id {
+			if st.finished[id] == outcome {
+				return "ok" // a retry
+			}
+			return "precondition"
+		}
+		if outcome == "committed" {
+			st.rotated, st.rotatedGen = st.pend.password, st.generation
+		}
+		st.finished[id], st.pend = outcome, nil
+	case "report_state":
+		if s["state"] == "factory" && st.pend != nil {
+			return "precondition"
+		}
+	}
+	return "ok"
+}
+
+// ---------- LTE service: which passwords a modem may see ----------
+
+func selectPasswords(learned, found string, gen, rotGen, pendGen int, auto bool) []string {
+	out := []string{}
+	switch {
+	case learned == "":
+		out = append(out, "factory")
+	case found != "" && found == learned:
+		if rotGen > 0 && rotGen == gen {
+			out = append(out, "rotated")
+		}
+		if pendGen > 0 && pendGen == gen {
+			out = append(out, "pending")
+		}
+		out = append(out, "factory")
+	case auto:
+		out = append(out, "factory")
+	}
+	return out
+}

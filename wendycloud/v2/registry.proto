@@ -1047,6 +1047,13 @@ message WrapScope {
     string app_release_id = 2;
     // "<app_id>/<name>/<version>", version in decimal from 1.
     string secret_version = 4;
+    // LTE (WDY-4690, wendycloud/v2/lte.proto). Wraps at these scopes travel
+    // only inside LteModemReport and LteModemIntent; AddWraps refuses them
+    // (INVALID_ARGUMENT), and no client ever makes a CUSTODIAN wrap there.
+    // A reported password: "<device_uuid>/<intent_id>/<sequence>".
+    string lte_credential = 5;
+    // An intent's factory password: "<device_uuid>/<intent_id>/<revision>".
+    string lte_factory = 6;
   }
   // SHA-256 (hex) of the wrapped key; tells a stale wrap after rotation.
   string key_id = 3;
