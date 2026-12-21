@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 )
 
 const factoryPassword = "FACTORY" // the rotation_vectors store's factory password
@@ -72,6 +73,17 @@ func main() {
 		for _, x := range doc[section.name].([]any) {
 			n += section.run(x.(map[string]any))
 		}
+	}
+	for _, x := range doc["resource_vectors"].([]any) {
+		v := x.(map[string]any)
+		got := "valid"
+		// The payload must target the receiving device; the resource is
+		// rebuilt from the payload, never taken from the vector.
+		if v["device"] != v["receiving_device"] || v["resource"] != lteResource(str(v["organization_id"]), str(v["device"]), str(v["intent_id"])) {
+			got = "resource"
+		}
+		check(got == v["expect"], "resource %s: %s, want %s", v["name"], got, v["expect"])
+		n++
 	}
 	for _, x := range doc["modem_selection_vectors"].([]any) {
 		v := x.(map[string]any)
@@ -383,6 +395,11 @@ func (st *store) do(s map[string]any) string {
 func (st *store) newGeneration() {
 	st.generation++
 	st.pend, st.finished, st.finishedID, st.finishedOutcome = nil, nil, "", ""
+}
+
+// lteResource is the target.resource of SetLteIntent and RemoveLteIntent.
+func lteResource(org, device, intent string) string {
+	return "org/" + strings.ToLower(org) + "/device/" + strings.ToLower(device[strings.LastIndex(device, "/")+1:]) + "/lte/" + strings.ToLower(intent)
 }
 
 // ---------- LTE service: which passwords a modem may see ----------

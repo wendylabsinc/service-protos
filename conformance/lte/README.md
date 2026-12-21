@@ -22,7 +22,8 @@ so a factory seal never opens as a credential seal
 
 `lte-vectors-v1.json`: `{version, contract, generation, material,
 factory_vectors[], credential_vectors[], cloud_report_vectors[],
-device_intent_vectors[], rotation_vectors[], modem_selection_vectors[]}`.
+device_intent_vectors[], resource_vectors[], rotation_vectors[],
+modem_selection_vectors[]}`.
 `material` holds the device's and a reader's KEM seeds and key ids. **They
 are test private keys.**
 
@@ -59,6 +60,13 @@ each step's `expect` is the outcome of that step.
   `rejected_stale`, `rejected_target`. Covers a reader-only revision with no
   factory password held (refused) and the recovery by a later revision that
   carries one.
+- `resource_vectors[]`: the signed `target.resource` of `SetLteIntent` and
+  `RemoveLteIntent` (`conformance/reqsig`, LTE intent resource), with the
+  `operation` and `payload_type` each method uses. The receiving device
+  rebuilds `org/<organization_id>/device/<device_uuid>/lte/<intent_id>` from
+  `organization_id`, `device` and `intent_id`, checks `device` is
+  `receiving_device`, and compares: `valid` or `resource` (a missing, other
+  or upper-case component, another shape, another device).
 - `rotation_vectors[]`: the agent's store under the handoff writes (`learn`,
   `begin`, `finish`, `report_state`) and the events `restart`,
   `explicit_replace` and `remove`. The store's factory password is

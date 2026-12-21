@@ -92,6 +92,12 @@ service LteModemService {
   // verifying each (RecipientKey). It never lists a custodian.
   // Cloud holds the entry until the device's pull lists this method in
   // PullChangesRequest.accepted_operations.
+  // JWS operation "wendycloud.v2.LteModemService/SetLteIntent", target.resource
+  // "org/<organization_id>/device/<device_uuid>/lte/<intent_id>" from the
+  // payload (lower-case UUIDs; device_uuid from `device`). Cloud refuses
+  // another resource; the device rebuilds it from the payload and its own
+  // identity and refuses any other (REJECTED_TARGET). conformance/reqsig,
+  // LTE intent resource.
   // Signed; payload_type "wendycloud.v2.LteModemIntent".
   rpc SetLteIntent(SignedRequest) returns (SetLteIntentResponse) {
     option (wendy.signed_request) = true;
@@ -103,6 +109,12 @@ service LteModemService {
   // held until the pull lists this method.
   // Gate: `device:lte-manage` on the device. NOT_FOUND unless intent_id is
   // the device's current binding.
+  // JWS operation "wendycloud.v2.LteModemService/RemoveLteIntent", target.resource
+  // "org/<organization_id>/device/<device_uuid>/lte/<intent_id>" from the
+  // payload (lower-case UUIDs; device_uuid from `device`). Cloud refuses
+  // another resource; the device rebuilds it from the payload and its own
+  // identity and refuses any other (REJECTED_TARGET). conformance/reqsig,
+  // LTE intent resource.
   // Signed; payload_type "wendycloud.v2.LteModemRemoval".
   rpc RemoveLteIntent(SignedRequest) returns (RemoveLteIntentResponse) {
     option (wendy.signed_request) = true;

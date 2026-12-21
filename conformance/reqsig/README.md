@@ -153,6 +153,19 @@ also documented in its former `RequestSigning.md`. The
 `conformance/postbox-entry` vectors pin it and reject missing or mismatched
 device/deployment components.
 
+### LTE intent resource (WDY-4690)
+
+For `LteModemService/SetLteIntent` (payload `LteModemIntent`) and
+`LteModemService/RemoveLteIntent` (payload `LteModemRemoval`),
+`target.resource` is
+`org/<organization_id>/device/<device_uuid>/lte/<intent_id>`, built from the
+payload: UUIDs lower-case, the device UUID from its `device` SPIFFE URI. The
+operation names the method, so one resource serves both. Cloud refuses any
+other resource at accept. The device rebuilds it from the payload and its own
+identity, compares byte for byte and refuses a mismatch (`REJECTED_TARGET`);
+it never trusts a resource it did not build. Vectors:
+`conformance/lte` `resource_vectors`.
+
 SetSecret's resource remains pending Cloud agreement in
 [WDY-4391](https://linear.app/wendylabsinc/issue/WDY-4391). Its current
 postbox-entry readback fixture uses a placeholder, not an agreed rule.

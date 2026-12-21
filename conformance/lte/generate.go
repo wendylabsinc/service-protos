@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -192,6 +193,7 @@ func main() {
 		"credential_vectors":      cred,
 		"cloud_report_vectors":    cloudVectors(),
 		"device_intent_vectors":   deviceVectors(),
+		"resource_vectors":        resourceVectors(),
 		"rotation_vectors":        rotationVectors(),
 		"modem_selection_vectors": selectionVectors(),
 	}
@@ -301,6 +303,33 @@ func deviceVectors() []map[string]any {
 		v("removal-of-unknown-intent-recorded", rm(intentB, "applied"), apply(intentB, 1, "opens", 1, "rejected_stale")),
 		v("reader-bounds", apply(intentA, 1, "opens", 0, "rejected_unwrap"), apply(intentA, 1, "opens", 33, "rejected_unwrap"), dup,
 			apply(intentA, 1, "opens", 32, "applied")),
+	}
+}
+
+// The signed target.resource of SetLteIntent and RemoveLteIntent, checked by
+// the receiving device against the one it builds from the payload and its
+// own identity (conformance/reqsig, LTE intent resource). expect: valid or
+// resource.
+func resourceVectors() []map[string]any {
+	good := "org/" + tenant + "/device/" + deviceUUID + "/lte/" + intentA
+	v := func(name, op, resource, expect string) map[string]any {
+		return map[string]any{"name": name, "operation": "wendycloud.v2.LteModemService/" + op,
+			"payload_type":    map[string]string{"SetLteIntent": "wendycloud.v2.LteModemIntent", "RemoveLteIntent": "wendycloud.v2.LteModemRemoval"}[op],
+			"organization_id": tenant, "device": device, "intent_id": intentA, "receiving_device": device,
+			"resource": resource, "expect": expect}
+	}
+	other := v("other-receiving-device-invalid", "SetLteIntent", good, "resource")
+	other["receiving_device"] = "spiffe://wendy.sh/tenant/" + tenant + "/device/00000000-0000-4000-8000-000000000001"
+	return []map[string]any{
+		v("set-intent-valid", "SetLteIntent", good, "valid"),
+		v("remove-intent-valid", "RemoveLteIntent", good, "valid"),
+		v("missing-intent-invalid", "SetLteIntent", "org/"+tenant+"/device/"+deviceUUID, "resource"),
+		v("other-intent-invalid", "RemoveLteIntent", "org/"+tenant+"/device/"+deviceUUID+"/lte/"+intentB, "resource"),
+		v("other-device-invalid", "SetLteIntent", "org/"+tenant+"/device/00000000-0000-4000-8000-000000000001/lte/"+intentA, "resource"),
+		v("other-organization-invalid", "SetLteIntent", "org/00000000-0000-4000-8000-000000000002/device/"+deviceUUID+"/lte/"+intentA, "resource"),
+		v("upper-case-uuid-invalid", "SetLteIntent", "org/"+tenant+"/device/"+strings.ToUpper(deviceUUID)+"/lte/"+intentA, "resource"),
+		v("assignment-shaped-invalid", "SetLteIntent", "org/"+tenant+"/deployment/"+intentA+"/device/"+deviceUUID, "resource"),
+		other,
 	}
 }
 

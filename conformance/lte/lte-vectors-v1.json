@@ -1538,6 +1538,107 @@
       "rotated_generation": 1
     }
   ],
+  "resource_vectors": [
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "valid",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "set-intent-valid",
+      "operation": "wendycloud.v2.LteModemService/SetLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemIntent",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "resource": "org/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f/lte/0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f"
+    },
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "valid",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "remove-intent-valid",
+      "operation": "wendycloud.v2.LteModemService/RemoveLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemRemoval",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "resource": "org/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f/lte/0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f"
+    },
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "resource",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "missing-intent-invalid",
+      "operation": "wendycloud.v2.LteModemService/SetLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemIntent",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "resource": "org/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f"
+    },
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "resource",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "other-intent-invalid",
+      "operation": "wendycloud.v2.LteModemService/RemoveLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemRemoval",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "resource": "org/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f/lte/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+    },
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "resource",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "other-device-invalid",
+      "operation": "wendycloud.v2.LteModemService/SetLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemIntent",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "resource": "org/2558fd76-afc7-466e-9613-6b715296a526/device/00000000-0000-4000-8000-000000000001/lte/0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f"
+    },
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "resource",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "other-organization-invalid",
+      "operation": "wendycloud.v2.LteModemService/SetLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemIntent",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "resource": "org/00000000-0000-4000-8000-000000000002/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f/lte/0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f"
+    },
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "resource",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "upper-case-uuid-invalid",
+      "operation": "wendycloud.v2.LteModemService/SetLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemIntent",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "resource": "org/2558fd76-afc7-466e-9613-6b715296a526/device/7C1D3E5F-2A4B-4C6D-8E9F-0A1B2C3D4E5F/lte/0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f"
+    },
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "resource",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "assignment-shaped-invalid",
+      "operation": "wendycloud.v2.LteModemService/SetLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemIntent",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "resource": "org/2558fd76-afc7-466e-9613-6b715296a526/deployment/0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f"
+    },
+    {
+      "device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f",
+      "expect": "resource",
+      "intent_id": "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f",
+      "name": "other-receiving-device-invalid",
+      "operation": "wendycloud.v2.LteModemService/SetLteIntent",
+      "organization_id": "2558fd76-afc7-466e-9613-6b715296a526",
+      "payload_type": "wendycloud.v2.LteModemIntent",
+      "receiving_device": "spiffe://wendy.sh/tenant/2558fd76-afc7-466e-9613-6b715296a526/device/00000000-0000-4000-8000-000000000001",
+      "resource": "org/2558fd76-afc7-466e-9613-6b715296a526/device/7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f/lte/0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f"
+    }
+  ],
   "rotation_vectors": [
     {
       "name": "rotate",
