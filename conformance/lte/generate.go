@@ -22,7 +22,7 @@ import (
 const (
 	tenant     = "2558fd76-afc7-466e-9613-6b715296a526"
 	deviceUUID = "7c1d3e5f-2a4b-4c6d-8e9f-0a1b2c3d4e5f"
-	reader     = "spiffe://wendy.sh/tenant/" + tenant + "/user/3f0e8a52-6d1c-4b7e-9a24-5c8d1e2f3a4b"
+	reader     = "spiffe://wendy.sh/tenant/" + tenant + "/operator/op-lte-reader"
 	intentA    = "0f8b6c1e-4d2a-4e7b-9c3f-1a2b3c4d5e6f"
 	intentB    = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
 
