@@ -185,6 +185,11 @@ changing an environment's audience makes its existing secret versions
 unusable until they are set again. Vectors: `conformance/postbox-entry`
 `secret_readback_vectors`.
 
+`ArtifactRegistryService/RemoveSecret` uses the same resource,
+`org/<organization_id>/app/<app_id>`, built from `RemoveSecretRequest`, and
+the same audience rule at accept. It is not served back, so it has no
+readback check.
+
 ## Device-signer profile (WDY-3958)
 
 The methods marked `wendy.device_signed_request`

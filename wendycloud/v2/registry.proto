@@ -436,6 +436,9 @@ service ArtifactRegistryService {
   // rollback to a revision that carried a removed secret is refused
   // (RollbackDeployment). Deleting the app removes its secrets. Same gate as
   // SetSecret.
+  // JWS target.resource is "org/<organization_id>/app/<app_id>" (canonical
+  // lower-case UUIDs) and aud the environment's broker audience (WDY-4391,
+  // conformance/reqsig).
   // Signed; payload_type "wendycloud.v2.RemoveSecretRequest".
   rpc RemoveSecret(SignedRequest) returns (RemoveSecretResponse) {
     option (wendy.signed_request) = true;
