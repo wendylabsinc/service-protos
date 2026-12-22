@@ -78,7 +78,7 @@ them.
 | 7 | `target` = your SPIFFE URI, or `""` | `target_mismatch` |
 | 8 | `genTime` ≥ `notarized_at` − 5 s (exactly −5 s passes) | `skew` |
 | 9 | `max_id` ≥ your checkpoint high-water mark (equal passes) | `rollback` |
-| 10 | trusted now ≤ `expires_at` (equal is still fresh) | `stale` |
+| 10 | trusted now ≤ `expires_at` + 60 s (`expires_at` is pki-core's clock; the device's may be 60 s off) | `stale` |
 
 Then set the mark: `mark = max(mark, max_id)`. This checkpoint mark is not the
 entry high-water mark. Entries up to `max_id` must still be fetched and
@@ -136,7 +136,8 @@ and, if invalid, `refusal`. Each vector is independent: no state carries over.
 | `tenant-mismatch-invalid` | `tenant_mismatch` |
 | `target-mismatch-invalid` | `target_mismatch`: another device of the same tenant |
 | `rollback-invalid` | `rollback`: `high_water_mark` = `max_id` + 1 |
-| `stale-invalid` | `stale`: `verify_at` = `expires_at` + 1 |
+| `stale-within-allowance-valid` | valid: `verify_at` = `expires_at` + 59 |
+| `stale-invalid` | `stale`: `verify_at` = `expires_at` + 61 |
 | `token-sha512-valid` | valid: signed-attribute digest SHA-512 (`digestAlgorithm`, `digestAlgorithms` and message-digest); imprint still SHA-256(body) |
 | `token-sha512-bad-signature-invalid` | `timestamp`: the SHA-512 token with one bit of the CMS signature flipped |
 | `token-sha1-invalid` | `timestamp`: signed-attribute digest SHA-1, consistent and validly signed |
@@ -164,12 +165,13 @@ vector in the order above. It exits non-zero unless each vector ends in its
 uses `encoding/json`, so it does not refuse duplicate or case-folded body
 members (no vector carries them).
 
-The first 18 vectors were cross-checked against pki-core `e5db2982`. Its reference
-verifier gives the same verdict on all 18, with the checkpoint signer verifier
+The first 17 vectors were cross-checked against pki-core `e5db2982`. Its reference
+verifier gives the same verdict on all 17, with the checkpoint signer verifier
 given no intermediates (`x5c[1]` suffices) and the TSA verifier given the TSA
 Intermediate. `postbox.EncodeBody` and `EncodeArtifact` reproduce
 `checkpoint-valid` byte for byte.
 
-The six digest vectors (WDY-4610) were not cross-checked against pki-core.
+The two stale vectors (60 s allowance, WDY-4644) and the six digest vectors
+(WDY-4610) were not cross-checked against pki-core.
 pki-core `timeattest` also accepts SHA-384 as the signed-attribute digest, so
 its verifier would accept `token-sha384-invalid`. This contract does not.
