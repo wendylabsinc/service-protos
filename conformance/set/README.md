@@ -329,9 +329,11 @@ Event-type `https://schemas.wendy.sh/secevent/product-service-account-created`, 
   - `first`: a new row, or an existing row reset before anything else, has role source `none`, no role and **no binding of any kind**: not the organization default role, not the device-role binding that cloud's `organization_members` trigger adds on every join (`default_device_role_id`, migration 000124), not the first-call member. A removed and re-added product so loses what it held before.
   - `reconsent`: the row keeps its role and bindings until the new grant.
 
-  The only grant of any kind is the consenting user's signed `UpdateMemberRole`.
+  The user's signed `UpdateMemberRole` binds `product_consent_id` to this event. Cloud confirms the
+  committed role through `AuthFabric.ConfirmProductConsent` before wendy-auth can activate the SA.
+  See `docs/product-consent-v1.md` for retries and re-consent.
 - A `cloud_role` that is not a built-in role, or is `owner`: nothing recorded, `accepted=false`, one audit row.
-- A receiver that does not know the type acks it and ignores it, and the connect page then never finds the consent. So the switch is wendy-auth's **product registry**, not a flag: WDY-4639 ships it empty, and with no registered product there is no consent screen and no event. Each product is registered by its own later PR, only once cloud handles this type.
+- A receiver that does not know the type acks it and ignores it, and the connect page then never finds the consent. So the switch is wendy-auth's **product registry**, not a flag: WDY-4639 ships it empty, and with no registered product there is no consent screen and no event. Each product is registered by its own later PR, only once Cloud handles this type and both services support the confirmation RPC.
 
 Hand-built to the SETBuilder canonical form (the script that built them first reproduced `cloud-membership-changed-iss-sub` byte for byte). wendy-auth's generator must reproduce them byte for byte when it starts emitting; body values: `product` `wendy-data`, `product_name` `Wendy Data`, `manifest_version` 1, `cloud_role` `viewer`, `consent_id` `consent-fixed-0001`, `consent_kind` `first`, `consented_by` `u-1`, subject `product-wendy-data`.
 
