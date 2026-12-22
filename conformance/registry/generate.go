@@ -419,6 +419,7 @@ func main() {
 	base := func(name, method string, peer *cert, expect string) vec {
 		return vec{"name": name, "method": method, "verify_at": verifyAt, "expected_tenant": tenant, "device_tier": "A/B", "mtls_peer_cert_der_b64": b64(peer.der), "expect": expect}
 	}
+	at := func(v vec, t int64) vec { v["verify_at"] = t; return v }
 	full := func(v vec, payloadType string, payload []byte, j jwsOut, leaf *cert, uri string) vec {
 		v["payload_type"], v["payload_b64"] = payloadType, b64(payload)
 		h := map[string]any{}
@@ -444,6 +445,10 @@ func main() {
 	kid := sha256.Sum256(leafA.der)
 	ackKid := sign(keyA, map[string]any{"alg": "ML-DSA-65", "kid": b64u(kid[:])}, claims(ackHead, deviceURI(devA), ack, "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", iat, expiry))
 	ackEC := sign(ecKey, map[string]any{"alg": "ES256", "x5c": []string{b64(leafEC.der)}}, claims(ackHead, deviceURI(devEC), ack, "6e5d4c3b-2a19-4f8e-9d7c-6b5a4f3e2d1c", iat, expiry))
+	// iat == expiry: the expiry check is the only one that can fail at verify_at
+	// expiry + 60 (iat is still inside its 60 s window), and at expiry + 59 both pass.
+	ackAtEdge := sign(keyA, x5c(leafA), claims(ackHead, deviceURI(devA), ack, "9b4e7c2a-6d1f-4a3b-8e5c-2f0a7d9b1e64", iat, iat))
+	ackInAllowance := sign(keyA, x5c(leafA), claims(ackHead, deviceURI(devA), ack, "3c8f1d5b-7a2e-4c9d-b0e6-5a4f2d8c1b79", iat, iat))
 	ackExpired := sign(keyA, x5c(leafA), claims(ackHead, deviceURI(devA), ack, "7d3a9e2f-1b6c-4d8e-a0f5-c2e4b7a9d1f3", 1789999990, 1790000005))
 	// Fresh nonce: this vector must fail on the peer binding alone.
 	ackOtherPeer := sign(keyA, x5c(leafA), claims(ackHead, deviceURI(devA), ack, "4c9e1a7b-3d5f-4b2e-8a6c-0f9d2b4e7a15", iat, expiry))
@@ -460,8 +465,11 @@ func main() {
 			"device-signed requests carry the leaf in x5c; kid is refused even though it names the mTLS peer and the signature verifies"),
 		sr(base("x5c-not-mtls-peer-invalid", ackHead, leafB, "invalid"), "wendycloud.v2.PostboxHeadAck", ack, ackOtherPeer,
 			"x5c leaf (device A, the real signer; fresh nonce, signature verifies) is not byte-equal to the mTLS peer certificate (device B); both chain to the Device CA"),
-		sr(base("expired-invalid", ackHead, leafA, "invalid"), "wendycloud.v2.PostboxHeadAck", ack, ackExpired,
-			"expiry 1790000005 < verify_at 1790000010 (iat is within 60 s, the signature verifies)"),
+		at(sr(base("expired-invalid", ackHead, leafA, "invalid"), "wendycloud.v2.PostboxHeadAck", ack, ackExpired,
+			"expiry 1790000005 + 60 s <= verify_at 1790000066 (61 s past expiry; the signature verifies). iat 1789999990 is then also outside the 60 s window: see expired-at-allowance-edge-invalid for the expiry check alone"), 1790000066),
+		at(full(base("expired-within-allowance-valid", ackHead, leafA, "valid"), "wendycloud.v2.PostboxHeadAck", ack, ackInAllowance, leafA, deviceURI(devA)), iat+59),
+		at(sr(base("expired-at-allowance-edge-invalid", ackHead, leafA, "invalid"), "wendycloud.v2.PostboxHeadAck", ack, ackAtEdge,
+			"iat == expiry == 1790000000, verify_at 1790000060: iat is still within 60 s, expiry + 60 s has been reached; only the expiry check fails (the signature verifies, fresh nonce)"), iat+60),
 		sr(base("target-not-signer-invalid", ackHead, leafA, "invalid"), "wendycloud.v2.PostboxHeadAck", ack, ackWrongTarget,
 			"target.resource names device B; it must equal the signing leaf's SPIFFE URI (device A)"),
 	}
