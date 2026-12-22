@@ -344,6 +344,8 @@ type store struct {
 	generation int
 	rotated    string
 	rotatedGen int
+	modemState string
+	changes    int
 	pend       *pending
 	// The last finished rotation and its outcome: a retried finish of it is
 	// a no-op.
@@ -355,11 +357,22 @@ type store struct {
 }
 
 func rotation(vec map[string]any) int {
-	st := &store{live: true}
+	st := &store{live: true, modemState: "not_found"}
 	steps := vec["steps"].([]any)
 	for i, x := range steps {
 		s := x.(map[string]any)
+		before := st.changes
 		got := st.do(s)
+		if want, ok := s["modem_state"].(string); ok {
+			check(st.modemState == want, "rotation %s step %d: modem state %q, want %q", vec["name"], i, st.modemState, want)
+		}
+		if changed, ok := s["changed"].(bool); ok {
+			want := before
+			if changed {
+				want++
+			}
+			check(st.changes == want, "rotation %s step %d: changes %d, want %d", vec["name"], i, st.changes, want)
+		}
 		check(got == s["expect"], "rotation %s step %d (%s): %s, want %s", vec["name"], i, s["op"], got, s["expect"])
 		if want, ok := s["after"].(map[string]any); ok {
 			p := ""
@@ -383,6 +396,7 @@ func (st *store) do(s map[string]any) string {
 		return "ok"
 	case "explicit_replace":
 		st.learned = ""
+		st.modemState = "not_found"
 		st.newGeneration()
 		return "ok"
 	}
@@ -406,6 +420,10 @@ func (st *store) do(s map[string]any) string {
 			st.newGeneration()
 		}
 		st.learned = modem
+		st.modemState = "factory"
+		if st.generation > 1 {
+			st.modemState = "replaced"
+		}
 	case "begin":
 		id, pw := str(s["rotation_id"]), str(s["password"])
 		switch {
@@ -434,6 +452,7 @@ func (st *store) do(s map[string]any) string {
 		}
 		if outcome == "committed" {
 			st.rotated, st.rotatedGen = st.pend.password, st.generation
+			st.modemState = "rotated"
 		}
 		st.finishedID, st.finishedOutcome, st.pend = id, outcome, nil
 		if st.finished == nil {
@@ -441,8 +460,24 @@ func (st *store) do(s map[string]any) string {
 		}
 		st.finished[id] = true
 	case "report_state":
-		if s["state"] == "factory" && st.pend != nil {
-			return "precondition"
+		state := str(s["state"])
+		switch state {
+		case "rotated":
+			if st.learned == "" || str(s["logged_in_modem"]) != st.learned ||
+				st.rotated == "" || st.rotatedGen != st.generation || st.pend != nil {
+				return "precondition"
+			}
+		case "factory":
+			if st.learned == "" || st.pend != nil {
+				return "precondition"
+			}
+		case "not_found", "mismatch", "factory_password_rejected":
+		default:
+			return "invalid"
+		}
+		if st.modemState != state {
+			st.modemState = state
+			st.changes++
 		}
 	}
 	return "ok"

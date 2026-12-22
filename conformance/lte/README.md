@@ -97,7 +97,12 @@ each step's `expect` is the outcome of that step.
   rotation is pending, and rotation passwords distinct from the factory and
   rotated ones. FACTORY_PASSWORD_REJECTED is accepted before learning
   (generation 0), with a rotation pending and after an explicit
-  replacement, and changes nothing.
+  replacement, and changes no credentials. A `rotated` report restores
+  the status after a fresh login to the learned modem with the existing
+  rotated password. It requires the current generation, matching
+  `logged_in_modem` and no pending rotation. Where present, `modem_state`
+  is the state after the step and `changed` indicates whether that step
+  caused a new report. Repeating the current state is a no-op.
 - `modem_selection_vectors[]`: which passwords the LTE service may present to
   a modem it found, in order (`attempts`), from the learned identity, the
   found one (`""` = could not identify), the generations of the held

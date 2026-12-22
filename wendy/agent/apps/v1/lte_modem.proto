@@ -111,6 +111,13 @@ service LteModemHandoffService {
   // passwords were refused too); never for a connectivity failure, a
   // timeout or a different modem (MISMATCH). Allowed before learning
   // (modem_generation 0) and with a rotation pending; nothing changes.
+  // ROTATED: the service logged in afresh to the learned modem with the
+  // current rotated password, for example after NOT_FOUND. Finish any
+  // pending rotation first. FAILED_PRECONDITION unless logged_in_modem is
+  // non-empty and equals learned_modem byte for byte, the agent holds a
+  // rotated password for this generation and no rotation is pending.
+  // For every state, validate first. Reporting the current state again is
+  // OK without effect: no new report, sequence increment or watch event.
   rpc ReportState(ReportStateRequest) returns (ReportStateResponse);
 }
 
@@ -202,11 +209,14 @@ enum LteReportedState {
   LTE_REPORTED_STATE_FACTORY = 2;
   LTE_REPORTED_STATE_MISMATCH = 3;
   LTE_REPORTED_STATE_FACTORY_PASSWORD_REJECTED = 4;
+  LTE_REPORTED_STATE_ROTATED = 5;
 }
 
 message ReportStateRequest {
   string intent_id = 1;
   uint32 modem_generation = 2;
   LteReportedState state = 3;
+  // ROTATED only. The identity read in the fresh login, as in FinishRotation.
+  bytes logged_in_modem = 4;
 }
 message ReportStateResponse {}
