@@ -55,7 +55,7 @@ Responses are unchanged.
 | claim | rule |
 |---|---|
 | `operation` | fully-qualified method, e.g. `wendycloud.v2.AssetService/CreateAsset`. Must equal the called method. |
-| `target` | `{tenant, ca?, resource}`. `tenant` = the signer's pki tenant UUID. `resource` follows Cloud's per-method signing rules; see the confirmed assignment resource below. |
+| `target` | `{tenant, ca?, resource}`. `tenant` = the signer's pki tenant UUID. `resource` follows Cloud's per-method signing rules; the ones pinned here are the resource sections below. |
 | `body_sha256` | `base64url(SHA-256(payload))`, unpadded, computed over the `payload` bytes exactly as carried. Never re-serialize them. |
 | `nonce` | fresh and unpredictable, at most 256 bytes, single use per audience across all replicas. A request that fails any other check does not consume it. The server keeps it until the request can no longer be accepted: `min(iat + 60 s, expiry + 60 s)`. |
 | `iat` / `expiry` | Unix seconds. `iat` within ±60 s of the server clock. `expiry` passes until 60 s after it (the signer's clock may be 60 s off): expired when `now >= expiry + 60 s`. |
@@ -166,9 +166,24 @@ identity, compares byte for byte and refuses a mismatch (`REJECTED_TARGET`);
 it never trusts a resource it did not build. Vectors:
 `conformance/lte` `resource_vectors`.
 
-SetSecret's resource remains pending Cloud agreement in
-[WDY-4391](https://linear.app/wendylabsinc/issue/WDY-4391). Its current
-postbox-entry readback fixture uses a placeholder, not an agreed rule.
+### SetSecret resource (WDY-4391)
+
+For `ArtifactRegistryService/SetSecret`, `target.resource` is
+`org/<organization_id>/app/<value.app_id>`, built from the payload
+(`SetSecretRequest.organization_id` and `SetSecretRequest.value.app_id`), both
+canonical lower-case UUIDs. This is the convention of Cloud's
+`DeploymentService/CreateAppRelease`; the `operation` tells the two apart.
+`aud` is the broker audience configured for the environment the client calls
+(Cloud's `REQUEST_SIGNATURE_AUDIENCE`), never a value Cloud serves with the
+secret.
+
+Cloud refuses any other resource or audience at accept. An operator client
+checks both again on readback (`SignedSecretVersion`): it rebuilds the
+resource, takes the audience from its own configuration, compares byte for
+byte and refuses a mismatch. Stored requests keep their signed `aud`, so
+changing an environment's audience makes its existing secret versions
+unusable until they are set again. Vectors: `conformance/postbox-entry`
+`secret_readback_vectors`.
 
 ## Device-signer profile (WDY-3958)
 
