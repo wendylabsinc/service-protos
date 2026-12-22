@@ -238,10 +238,11 @@ tenant CA, leaf tenant, `target.tenant` and `organization_id` are the caller's
 names the requested app, name and version (`scope`); its `secret_key_id`
 equals `scope_key_id` and SHA-256 of the opened key (`key_id`);
 `target.resource` is `org/<organization_id>/app/<value.app_id>`, rebuilt by the
-client and compared byte for byte (`resource`); the value opens
-under the secret seal AAD (`ciphertext`). The valid vector's
+client with the exact `app_id` text and compared byte for byte (`resource`); the value opens
+under the secret seal AAD (`ciphertext`). A valid vector's
 `expected_sealed_secret_b64` is the value placed in the assignment, byte-equal
-to the signed one and to `assign-with-secret-valid`'s. The resource
+to the signed one (for `secret-readback-valid`, also to
+`assign-with-secret-valid`'s). The resource
 and audience rule:
 [SetSecret resource](../reqsig/README.md#setsecret-resource-wdy-4391).
 
@@ -258,7 +259,10 @@ and audience rule:
 | `secret-readback-resource-missing-app-invalid` | `resource`: valid signature, but the resource names only the organization |
 | `secret-readback-resource-wrong-app-invalid` | `resource`: valid signature, but the resource names another app |
 | `secret-readback-resource-wrong-organization-invalid` | `resource`: valid signature, but the resource names another organization |
-| `secret-readback-resource-upper-case-invalid` | `resource`: valid signature and the right ids, but in upper case |
+| `secret-readback-resource-upper-case-organization-invalid` | `resource`: valid signature and the right ids, but the organization UUID is in upper case |
+| `secret-readback-app-id-text-valid` | valid: the app id is `com.example.app`, not a UUID |
+| `secret-readback-app-id-legacy-case-valid` | valid: a legacy app id with upper case, `com.Example.App`, signed as it is |
+| `secret-readback-app-id-case-folded-invalid` | `resource`: valid signature, but the resource carries that app id folded to lower case |
 
 Generation: `go run conformance/postbox-entry/generate.go conformance` (Go 1.27,
 standard library). Every key is ML-DSA-65 from `SHA-256(<label>)` and every

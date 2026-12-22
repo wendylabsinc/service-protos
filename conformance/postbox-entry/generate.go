@@ -430,11 +430,29 @@ func main() {
 		{"missing-app", "org/" + tenant, "c6a0e4d8-9f3b-4d5a-ac7e-2b8f4d1a6c35"},
 		{"wrong-app", "org/" + tenant + "/app/11111111-1111-4111-8111-111111111111", "d8c2a6f0-1b5d-4f7c-8e9a-4d0b6f3c8e57"},
 		{"wrong-organization", "org/" + otherTenant + "/app/" + appID, "eae4c8b2-3d7f-4a9e-a0bc-6f2d8b5e0a79"},
-		{"upper-case", "org/" + strings.ToUpper(tenant) + "/app/" + strings.ToUpper(appID), "fcb6ead4-5f91-4cb0-82de-814fad702c9b"},
+		{"upper-case-organization", "org/" + strings.ToUpper(tenant) + "/app/" + appID, "fcb6ead4-5f91-4cb0-82de-814fad702c9b"},
 	} {
 		readbackVectors = append(readbackVectors, readback("secret-readback-resource-"+wrong.name+"-invalid",
 			ssv(setSecretFor(opKey, opLeaf, value, wrong.nonce, aud, wrong.resource), operatorCA, orgCA), key1, "invalid", "resource",
-			"the signature, chain and payload are valid, but target.resource is not org/<organization_id>/app/<value.app_id> in canonical lower-case UUIDs"))
+			"the signature, chain and payload are valid, but target.resource is not org/<organization_id>/app/<value.app_id> with the canonical lower-case organization UUID and the exact app_id"))
+	}
+	// An app id is exact text, not a UUID; a legacy one may hold upper case
+	// and is never case-folded.
+	for _, app := range []struct{ name, id, resourceID, nonce, expect, refusal, reason string }{
+		{"app-id-text-valid", "com.example.app", "com.example.app", "0d7f3b95-6ea2-4dc1-93ef-9250bde81d3e", "valid", "", ""},
+		{"app-id-legacy-case-valid", "com.Example.App", "com.Example.App", "1e804ca6-7fb3-4ed2-a4f0-a361cef92e4f", "valid", "", ""},
+		{"app-id-case-folded-invalid", "com.Example.App", "com.example.app", "2f915db7-80c4-4fe3-b501-b472df0a3f50", "invalid", "resource",
+			"the signature, chain and payload are valid, but target.resource carries the app_id folded to lower case, not its exact text"},
+	} {
+		nonce := seed("wendy-postbox-entry-vector-secret-nonce-" + app.id + "-2026-12")[:12]
+		ct := must(cipher.NewGCM(must(aes.NewCipher(secretKey)))).Seal(nil, nonce, []byte(secretValue), secretAAD(tenant, app.id, secretName, 1, secretKeyID))
+		appValue := cat(pbBytes(1, []byte(app.id)), pbBytes(2, []byte(secretName)), pbVarint(3, 1), pbBytes(4, []byte(secretKeyID)), pbBytes(5, nonce), pbBytes(6, ct))
+		v := readback("secret-readback-"+app.name, ssv(setSecretFor(opKey, opLeaf, appValue, app.nonce, aud, "org/"+tenant+"/app/"+app.resourceID), operatorCA, orgCA), key1, app.expect, app.refusal, app.reason)
+		v["scope"] = app.id + "/" + secretName + "/1"
+		if app.expect == "valid" {
+			v["expected_sealed_secret_b64"] = b64(appValue)
+		}
+		readbackVectors = append(readbackVectors, v)
 	}
 
 	writeJSON(path, map[string]any{

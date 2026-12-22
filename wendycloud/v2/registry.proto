@@ -423,8 +423,9 @@ service ArtifactRegistryService {
   // verbatim and serves it back as SignedSecretVersion.set_request, which is
   // what lets a later client check who set the value.
   // JWS target.resource is "org/<organization_id>/app/<value.app_id>"
-  // (canonical lower-case UUIDs) and aud the environment's broker audience
-  // (WDY-4391, conformance/reqsig).
+  // (organization_id a canonical lower-case UUID, app_id its exact text, never
+  // case-folded) and aud the environment's broker audience (WDY-4391,
+  // conformance/reqsig).
   // Signed; payload_type "wendycloud.v2.SetSecretRequest".
   rpc SetSecret(SignedRequest) returns (SetSecretResponse) {
     option (wendy.signed_request) = true;
@@ -436,9 +437,8 @@ service ArtifactRegistryService {
   // rollback to a revision that carried a removed secret is refused
   // (RollbackDeployment). Deleting the app removes its secrets. Same gate as
   // SetSecret.
-  // JWS target.resource is "org/<organization_id>/app/<app_id>" (canonical
-  // lower-case UUIDs) and aud the environment's broker audience (WDY-4391,
-  // conformance/reqsig).
+  // JWS target.resource is "org/<organization_id>/app/<app_id>", with the
+  // id and audience rules of SetSecret (WDY-4391, conformance/reqsig).
   // Signed; payload_type "wendycloud.v2.RemoveSecretRequest".
   rpc RemoveSecret(SignedRequest) returns (RemoveSecretResponse) {
     option (wendy.signed_request) = true;
@@ -884,7 +884,8 @@ message GetMyWrapsResponse {
 //   (WrapScope.secret_version), and secret_key_id equals the scope's key_id
 //   and SHA-256 of the key the caller's own wrap opens to.
 // - The JWS target.resource is "org/<organization_id>/app/<value.app_id>",
-//   rebuilt by the client (canonical lower-case UUIDs), byte for byte.
+//   rebuilt by the client (organization_id a canonical lower-case UUID,
+//   app_id its exact text, never case-folded), byte for byte.
 // - The ciphertext matches: the signed nonce and ciphertext open under that
 //   key with the secret seal AAD, and the SealedSecret the client places in a
 //   DeviceAssignment is byte-equal to the signed one.

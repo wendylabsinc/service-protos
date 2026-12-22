@@ -170,8 +170,10 @@ it never trusts a resource it did not build. Vectors:
 
 For `ArtifactRegistryService/SetSecret`, `target.resource` is
 `org/<organization_id>/app/<value.app_id>`, built from the payload
-(`SetSecretRequest.organization_id` and `SetSecretRequest.value.app_id`), both
-canonical lower-case UUIDs. This is the convention of Cloud's
+(`SetSecretRequest.organization_id` and `SetSecretRequest.value.app_id`).
+`organization_id` is a canonical lower-case UUID. The app id is exact text, for
+example `com.example.app`: never parsed as a UUID, never case-folded (a legacy
+id may hold upper case). This is the convention of Cloud's
 `DeploymentService/CreateAppRelease`; the `operation` tells the two apart.
 `aud` is the broker audience configured for the environment the client calls
 (Cloud's `REQUEST_SIGNATURE_AUDIENCE`), never a value Cloud serves with the
@@ -186,8 +188,8 @@ unusable until they are set again. Vectors: `conformance/postbox-entry`
 `secret_readback_vectors`.
 
 `ArtifactRegistryService/RemoveSecret` uses the same resource,
-`org/<organization_id>/app/<app_id>`, built from `RemoveSecretRequest`, and
-the same audience rule at accept. It is not served back, so it has no
+`org/<organization_id>/app/<app_id>`, built from `RemoveSecretRequest`, with
+the same id and audience rules at accept. It is not served back, so it has no
 readback check.
 
 ## Device-signer profile (WDY-3958)
