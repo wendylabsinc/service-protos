@@ -225,6 +225,9 @@ service CAEngine {
   // NEEDS_GRANT for the D14 post-expiry seam) is why renewal has its own RPC
   // rather than reusing IssueCertificate's response.
   rpc RenewCertificate(RenewCertificateRequest)                                   returns (RenewCertificateResponse);
+  // D14. The engine owns the immutable request, authorization and atomic pickup.
+  rpc ListPendingDeviceRecoveries(ListPendingDeviceRecoveriesRequest) returns (ListPendingDeviceRecoveriesResponse);
+  rpc DecideDeviceRecovery(DecideDeviceRecoveryRequest) returns (DecideDeviceRecoveryResponse);
 
   // Over-duration issuance (four-eyes). A request whose validity exceeds the
   // tenant ceiling is held pending a second operator signature rather than
@@ -1549,3 +1552,38 @@ message ValidateOperatorCertificateResponse {
   // with WDY-3648 and leaves this empty. Do not read it; never reuse field 5.
   bytes certificate = 5;
 }
+
+// Only WendyOS devices proving possession of the expired leaf's key and signing
+// a CSR with that same key may queue. Tenant comes from the authenticated route.
+// Duplicate polls of the same leaf and CSR return the same pending request.
+message ListPendingDeviceRecoveriesRequest {
+  string principal = 1; // Required canonical device SPIFFE URI within this tenant.
+}
+
+message PendingDeviceRecovery {
+  string id = 1; // Immutable opaque handle, unique per tenant, leaf and exact CSR.
+  string principal = 2;
+  string serial = 3; // Expired leaf, hex.
+  bytes csr_sha256 = 4; // SHA-256 of DER, never a PEM serialization.
+  bytes csr_spki_der = 5; // Verified by PKI and used only to bind the Cloud grant.
+  int64 created_at_unix = 6;
+  int64 expired_at_unix = 7;
+}
+
+message ListPendingDeviceRecoveriesResponse {
+  repeated PendingDeviceRecovery requests = 1;
+}
+
+// Decision, tenant, principal, pending_request_id and jti are taken ONLY from
+// the verified operator management JWS (op approve_device_recovery or
+// deny_device_recovery). Validate the row and consume the decision atomically.
+message DecideDeviceRecoveryRequest {
+  bytes signed_request = 1;
+  bytes signed_rights = 2; // Cloud device:enroll attestation for this operator and jti.
+  // Required only for approval. Verify the W9 grant against the queued
+  // principal and CSR key. Consume once on the same expired mTLS leaf and
+  // exact CSR at /v1/renew. Never return the grant to the operator or device.
+  bytes grant = 3;
+}
+
+message DecideDeviceRecoveryResponse {}
