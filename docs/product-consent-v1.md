@@ -3,11 +3,13 @@
 A tenant user connects a Wendy product with one Allow in wendy-auth. wendy-auth creates the
 product's service account (SA) in the tenant realm, bound to the product's registered key, and
 tells cloud over the existing security-event channel. The browser then goes to cloud, where the
-user's own signed request grants the role the product's manifest names, and comes back to
-wendy-auth, which finishes and sends the browser to the product with a result.
+user's own signed request grants the role the product's manifest names. Cloud confirms the
+committed assignment directly to wendy-auth. The browser returns to wendy-auth to complete the
+attempt and receive the product redirect. No second user decision is required.
 
-wendy-auth builds its half from WDY-4639, cloud from WDY-4640. This file, the security event
-(`conformance/set/README.md`) and `wendycloud/v2/product_consent.proto` are the whole contract.
+WDY-4639 implements the wendy-auth side and WDY-4640 implements the Cloud side. The wire
+contracts are in `conformance/set/README.md`, `wendycloud/v2/product_consent.proto`,
+`wendycloud/v2/organizations.proto` and `wendyauth/v1/auth_service.proto`.
 
 ```
 auth consent screen (Allow)
@@ -16,14 +18,16 @@ auth consent screen (Allow)
        cloud: member row with NO role, pending consent recorded
   -> leg A: browser auth -> cloud  /connect-product
        cloud page: GetProductConsent, user signs UpdateMemberRole
+  -> AuthFabric.ConfirmProductConsent (cloud -> auth after role assignment commits)
   -> leg B: browser cloud -> auth  <iss>/product-consent/callback
-       auth: state checked and consumed, SA enabled (granted) or deleted (refused)
+       auth: state checked and consumed, first SA enabled only on confirmed success
   -> browser auth -> product return address: a result, never a token
 ```
 
 ## Invariant
 
-Any failure or forged redirect leaves the product with no access.
+A first consent grants no usable access until it succeeds. A failed re-consent preserves the
+previously approved rights.
 
 - **Fixed targets.** No leg carries a URL. wendy-auth sends the browser to the cloud console
   origin in its own configuration, and to the product's return address in its product registry.
@@ -31,12 +35,11 @@ Any failure or forged redirect leaves the product with no access.
   (`ProductConsent.callback_url`).
 - **One-time state per attempt.** Only the consenting user's browser holds `state`; wendy-auth
   acts on a callback only with it, once.
-- **Callbacks carry no authority.** Neither leg can grant anything. cloud's role is granted only by
-  the user's signed `UpdateMemberRole`; the role and the member come from the signed event, never
-  from leg A. wendy-auth's half was granted by the user's Allow in wendy-auth; leg B only says
-  when to switch the SA on.
-- **Disabled until success.** The SA cannot get a token before the callback says `granted`. There
-  is no sweeper: a retry reuses the disabled SA.
+- **Callbacks carry no authority.** The consenting user signs the role change. Cloud confirms
+  that exact assignment to wendy-auth on the authenticated Fabric connection. The browser can
+  neither supply that confirmation nor choose which assignment counts.
+- **Disabled until success.** A first consent requires both a stored confirmation and the matching
+  `granted` callback. A retry can reuse a disabled account. No background job enables it.
 - **The product gets a result, never a token.** It gets its tokens itself, with its own key (RFC
   7523), once connected.
 
@@ -44,9 +47,9 @@ Any failure or forged redirect leaves the product with no access.
 
 | name | made by | form | where it travels |
 |---|---|---|---|
-| `consent_id` | wendy-auth, per attempt | `[A-Za-z0-9_-]{16,64}`; auth makes 128 random bits, base64url | the event, leg A, leg B |
+| `consent_id` | wendy-auth, per attempt | `[A-Za-z0-9_-]{16,64}`; auth makes 128 random bits, base64url | the event, both browser legs, signed role change and Fabric confirmation |
 | `state` | wendy-auth, per attempt | 256 random bits, base64url (43 chars) | leg A, leg B only; never in the event, never stored or logged by cloud |
-| `organization_id` | | the tenant UUID (== cloud `organizations.id`, == `Envelope.tenant`) | leg A, the event's envelope |
+| `organization_id` | | the tenant UUID (== cloud `organizations.id`, == `Envelope.tenant`) | leg A, the event's envelope, signed role change and Fabric confirmation |
 
 wendy-auth stores `state` hashed with: realm, `consent_id`, the consenting user's sub, the
 browser session that pressed Allow, an expiry of **15 minutes** from issue, and used/unused.
@@ -75,20 +78,52 @@ The cloud page:
    retries every 2 seconds for up to 30 seconds. Still `NOT_FOUND`, or `FAILED_PRECONDITION` (replaced, or expired: a pending consent lives
    15 minutes from the event's `event_timestamp`, as long as wendy-auth's `state`): it
    shows its own error ("start again from Wendy Auth") and does not redirect, since it has no
-   callback address. wendy-auth's state then expires unused; the SA stays disabled.
-3. Without asking again (the one Allow, on the wendy-auth screen, covers the cloud role), at once
-   sends a signed `OrganizationService.UpdateMemberRole` with
-   `{organization_id, user_id: member_user_id, role_id}` from the answer of step 2. cloud checks it
-   like any other call (member:set-role, and the signer holds every permission of the role). The
-   page shows progress only; it may name `product_name` and `role_name` in it. There is no Allow,
-   Cancel or Deny on cloud: the only Deny is on the wendy-auth screen, before any SA exists.
+   callback address. The attempt expires unused. A first SA stays disabled and a connected SA keeps its rights.
+3. Signs `OrganizationService.UpdateMemberRole` immediately using the returned
+   `organization_id`, `member_user_id` as `user_id`, `role_id` and `consent_id` as
+   `product_consent_id`. The console displays progress while Cloud assigns and confirms the
+   role. The only Allow or Deny appears in wendy-auth.
 4. Sends leg B with the result below. The page treats `state` as opaque and passes it on as is.
 
 | result | when |
 |---|---|
-| `granted` | `UpdateMemberRole` succeeded |
+| `granted` | Cloud committed the role and wendy-auth acknowledged the confirmation |
 | `forbidden` | `UpdateMemberRole` answered `PERMISSION_DENIED` |
 | `error` | any other failure after step 2 |
+
+## Confirming the assignment
+
+A normal role change omits `product_consent_id` and leaves all consent attempts untouched.
+A present field must contain a valid attempt ID. Cloud applies the usual signature,
+`member:set-role` and role permission checks. Before changing the role it also checks the
+latest unexpired event for that tenant and member. The authenticated signer must match
+`(iss, consented_by)`, the member must match the service account, and the explicit `role_id`
+must resolve to the event's built-in role. A mismatch fails without assigning or confirming.
+
+Only after commit, the Cloud runtime calls `wendyauth.v1.AuthFabric/ConfirmProductConsent`
+on the existing authenticated Fabric connection. Use the capability advertised by
+`GetCapabilities`. If unavailable, fail closed. The browser never calls this method.
+
+| Field | Source |
+|---|---|
+| `correlation_id` | The request trace ID |
+| `realm`, `tenant_uuid` | The verified issuer's realm slug and its immutable tenant UUID |
+| `consent_id`, `product`, `manifest_version` | The verified event for the signed attempt |
+| `service_account_sub` | Event subject matching the assigned member |
+| `consented_by` | Event consenter matching the authenticated signer |
+| `cloud_role` | Built-in role name matching the committed assignment and manifest |
+
+Wendy-auth admits only the Cloud runtime for that tenant. It verifies the realm and tenant
+together, excludes the system realm, and matches all consent fields to the latest unused,
+unexpired attempt and its registered manifest. It records confirmation atomically and returns
+OK only after commit. This records no browser state and does not activate or consume the
+attempt. An unknown, mismatched, superseded, used or expired attempt cannot be confirmed.
+
+After a timeout Cloud may retry the same confirmation while the attempt and assignment
+remain current. A duplicate for the same pending assignment returns OK without a second
+effect. The trace ID is for diagnostics. Never reapply an old role to retry confirmation.
+Cloud reports success only after acknowledgment. If confirmation fails, report an error
+and preserve previous access on re-consent. A lost reply alone cannot authorize activation.
 
 ## Leg B: cloud -> wendy-auth
 
@@ -105,22 +140,20 @@ wendy-auth:
 1. Finds `state`: unused, unexpired, same `consent_id`, same browser session, and the signed-in
    user is the consenting user. Anything else: an error page, nothing changes, the state is not
    consumed.
-2. Marks it used in the same transaction as the effect below.
-3. Acts on `result`:
+2. Checks the latest attempt under lock. A `granted` result also requires the stored Fabric
+   confirmation for that exact attempt and a new check of the consenter's required rights.
+   Missing confirmation or lost rights produce an error. A browser result alone can never
+   enable an account or update a connected product.
+3. Consumes the matching state and applies the outcome in one transaction.
 
-| result | first consent | re-consent (the SA is already connected) |
+| Outcome | First consent | Re-consent |
 |---|---|---|
-| `granted` | enable the SA, record the consent | record the consent: the SA takes the new manifest version's rights |
-| `forbidden` | delete the SA; show the no-permission screen | the SA keeps the version it was connected with |
-| `error`, or any other value | the SA stays disabled; a retry reuses it | the SA keeps its version |
+| Confirmed `granted` | Enable the SA and record consent | Apply the new manifest version |
+| `forbidden` | Delete the pending SA and show the missing permission | Keep the prior version |
+| Error, unconfirmed `granted` or unknown result | Leave the SA disabled for retry | Keep the prior version |
 
-Then the browser goes to the product (below): at once for `granted`, from a link on the screen
-otherwise.
-
-`granted` is the browser's word, not cloud's: a consenting user who skips the cloud page and
-forges it gets an enabled SA with the wendy-auth rights they were allowed to give at Allow, and no
-cloud role or binding, so no cloud access. That holds after a remove and re-add too: the re-add is
-a first consent, and cloud resets the member row on it.
+After confirmed success, wendy-auth redirects immediately to the product. Other outcomes
+show a screen with a link back.
 
 ## Back to the product
 

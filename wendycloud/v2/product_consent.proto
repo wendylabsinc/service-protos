@@ -24,6 +24,7 @@ message GetProductConsentRequest {
 }
 
 message ProductConsent {
+  // Include as product_consent_id in the signed UpdateMemberRoleRequest.
   string consent_id = 1;
   string organization_id = 2;
   // The product's registry id in wendy-auth, e.g. "wendy-data".
