@@ -2,10 +2,10 @@ syntax = "proto3";
 
 package wendycloud.v2;
 
-// ProductConsentService serves cloud's product connect page (WDY-4638). The whole flow, both
-// browser legs and the security event that fills this service, is docs/product-consent-v1.md.
+// ProductConsentService serves the Cloud connect page (WDY-4638).
+// See docs/product-consent-v1.md for staging, confirmation and activation.
 service ProductConsentService {
-  // The pending consent the connect page shows and grants. Bearer, unsigned: it grants nothing.
+  // Read the pending consent. This unsigned bearer call cannot change access.
   // Everything in the answer comes from the product-service-account-created security event
   // wendy-auth signed, never from the browser's URL.
   // NOT_FOUND when the consent is unknown in the organization, not yet received, or the caller is

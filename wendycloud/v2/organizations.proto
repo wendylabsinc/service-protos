@@ -208,9 +208,10 @@ message UpdateMemberRoleRequest {
   OrganizationRole role = 3 [deprecated = true];
   // Wins over role when set.
   optional string role_id = 4;
-  // Required for a product grant. Cloud matches the signer, organization, member
-  // and role_id to the current consent before assigning the role, then calls
-  // AuthFabric.ConfirmProductConsent after commit. Omit for ordinary role changes.
+  // For a product grant, bind the signer, organization, member and role_id to
+  // this attempt. Cloud commits a pending assignment, confirms it to AuthFabric
+  // and applies it only on a matching product-consent-activated SET. Ordinary
+  // role changes omit this field and take effect as usual.
   optional string product_consent_id = 5;
 }
 
