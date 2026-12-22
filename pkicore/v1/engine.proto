@@ -1092,7 +1092,7 @@ message RecordPrincipalDisableRequest {
   string principal_uri = 2; // SPIFFE URI of the disabled principal (authority: from the verified SET sub_id)
   string event_type    = 3; // short form: "account-disabled" | "account-purged" (RISC; disable) | "session-revoked" (CAEP; audit only, WDY-3448)
   string source_jti    = 4; // the SET jti — idempotency key for the replay cache
-  int64  set_exp_unix  = 5; // the SET exp (unix seconds) — bounds the replay-cache row TTL
+  int64  set_exp_unix  = 5; // the SET exp (unix seconds) — the replay-cache row is kept until exp + 60 s
 }
 message RecordPrincipalDisableResponse {}
 
@@ -1106,7 +1106,7 @@ message RecordPrincipalDisableResponse {}
 message RecordTenantDeletedRequest {
   string tenant_id    = 1; // injected from gRPC metadata x-tenant-id (the deleted tenant, from the verified SET sub_id)
   string source_jti   = 2; // the SET jti — idempotency key for the replay cache
-  int64  set_exp_unix = 3; // the SET exp (unix seconds) — bounds the replay-cache row TTL
+  int64  set_exp_unix = 3; // the SET exp (unix seconds) — the replay-cache row is kept until exp + 60 s
 }
 message RecordTenantDeletedResponse {}
 
@@ -1118,8 +1118,8 @@ message RecordTenantLifecycleRequest {
   string tenant_id          = 1; // injected from gRPC metadata x-tenant-id (from the verified SET sub_id)
   string event_type         = 2; // short form: "tenant-disabled" | "tenant-enabled" | "tenant-renamed"
   string source_jti         = 3; // the SET jti — idempotency key for the replay cache
-  int64  set_exp_unix       = 4; // the SET exp (unix seconds) — bounds the replay-cache row TTL
-  int64  event_time_unix    = 5; // the event's event_timestamp — orders disable/enable, and separately renames (the fabric refuses one later than iat + skew)
+  int64  set_exp_unix       = 4; // the SET exp (unix seconds) — the replay-cache row is kept until exp + 60 s
+  int64  event_time_unix    = 5; // the event's event_timestamp — orders disable/enable, and separately renames (the fabric refuses one later than iat + 60 s)
   string old_slug           = 6; // tenant-renamed only: the slug the realm was renamed away from
   string new_slug           = 7; // tenant-renamed only: the realm's slug after the rename
   int64  alias_expires_unix = 8; // tenant-renamed only: until when old_slug still names this tenant (wendy-auth's alias grace)

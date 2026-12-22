@@ -1,0 +1,222 @@
+syntax = "proto3";
+package wendy.agent.apps.v1;
+option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/ltemodempb";
+
+// The agent's private handoff to the LTE service (WDY-4690). Cloud side:
+// wendycloud/v2/lte.proto. The agent holds the binding and its passwords; the
+// LTE service, an app, drives the modem.
+//
+// Reach: the LTE service is an ordinary app on the appliance, not a built-in
+// OS service. This service is served only on the per-app private unix socket
+// that serves wendy.agent.apps.v1 to that app, and only once the agent has
+// verified the app is the Wendy-built LTE service, signed by Wendy. No other
+// app's socket serves it. No operator input and no field of this contract
+// selects the app; the socket, and how the agent verifies the signed app
+// (its release and image format), are WendyOS's, outside this contract.
+// Never on the agent's network listener, never public. Configuration never
+// travels as deployment settings or environment (WENDY_* is reserved to
+// WendyOS).
+//
+// Store, per binding: the factory password, the last confirmed rotated
+// password and the generation of the modem that confirmed it, the pending
+// rotation, every rotation_id finished in the current modem generation (the
+// last one with its outcome), the learned modem with its inventory and its
+// generation, the
+// report sequence and the queued report. Device-only: sealed at rest with a
+// key that never leaves the device (the mechanism is WendyOS's), never written in clear,
+// never logged, never given to another app. Only the rotated password leaves
+// the device, sealed to the readers in a report; the factory password never
+// does. A write returns only after its change is durable, so a reboot or
+// power loss after the answer never loses it. The factory password stays for
+// the whole binding, next to the rotated and pending ones, so the LTE
+// service can recover a modem reset to factory, offline.
+//
+// Fencing: every write names intent_id and modem_generation, and is
+// FAILED_PRECONDITION unless both are current, so a write made for a removed
+// binding or a replaced modem changes nothing. A revision that only changes
+// readers or the factory password changes neither, so it does not interrupt
+// a rotation; an explicit replacement adds 1 to modem_generation.
+//
+// What the LTE service presents to a modem (vectors: conformance/lte,
+// modem_selection_vectors): to the learned modem, the rotated password if
+// rotated_modem_generation equals modem_generation, the pending one if its
+// modem_generation does, then the factory password; to any other modem, or
+// one it cannot identify, only the factory password, and only when it is
+// learning (none learned) or replacing automatically. Never a managed
+// password of another generation.
+//
+// Reports: each state change makes one LteModemReport (sequence + 1) at the
+// applied intent revision, its credential sealed to that revision's readers.
+// The queue keeps the newest unsent report only, stored unsigned (the sealed
+// payload); the agent signs it with the device key at each send, with a fresh
+// nonce, iat and expiry (conformance/reqsig), and sends it when online
+// (DeviceLteService.ReportLteModem). On OK or FAILED_PRECONDITION (Cloud has
+// a newer one) it drops it. On ABORTED it keeps it and pulls its postbox: a
+// newer revision, once applied, discards it and reports again. On
+// PERMISSION_DENIED (also time skew, a reused nonce or authentication),
+// UNAVAILABLE or anything else it keeps it and retries with backoff. Only an
+// applied removal drops it otherwise. Being offline changes nothing.
+service LteModemHandoffService {
+  // The binding now, then again on every change (an intent revision, an
+  // explicit replacement, a removal, this service's own writes). After a
+  // removal: state NONE, every password gone.
+  rpc WatchBinding(WatchBindingRequest) returns (stream LteBinding);
+  // Seals `password` as the pending rotation, durably, before it answers.
+  // Only then may the LTE service send it to the modem.
+  // FAILED_PRECONDITION: no learned modem; a pending rotation with another
+  // rotation_id is unresolved (finish it first: the modem may already hold
+  // it). The same rotation_id with the same password again is OK without
+  // effect (a retry); with another password, INVALID_ARGUMENT. A
+  // rotation_id finished in this modem generation is INVALID_ARGUMENT,
+  // whatever its outcome and however many rotations and restarts came
+  // after it: a delayed begin never reopens a finished rotation. One from
+  // an earlier generation is refused by the modem_generation fence, so the
+  // agent clears the finished ids when the generation changes
+  // (rotation_ids are unique per rotation, so no rotation reuses one).
+  // The agent remembers every finished rotation_id of the generation (sem
+  // 2026-12-21): no counter, no cap. A password
+  // equal to the factory password or to the rotated password is
+  // INVALID_ARGUMENT, so only a password this service generated can become
+  // the rotated one, and the factory password never enters a report.
+  rpc BeginRotation(BeginRotationRequest) returns (BeginRotationResponse);
+  // Resolves the pending rotation. Finishing the last finished rotation_id
+  // the same way again is OK without effect (a retry). Otherwise
+  // FAILED_PRECONDITION unless rotation_id is the pending one and
+  // logged_in_modem, the identity the fresh login reached, is non-empty and
+  // equals learned_modem byte for byte.
+  // COMMITTED only after a fresh login to the modem with the pending
+  // password: pending becomes the rotated password, labeled with
+  // modem_generation; report. ABANDONED only after a fresh login with the
+  // rotated or the factory password: pending is dropped.
+  // Neither proven (the modem is gone, another modem is attached, no login
+  // works): finish nothing. The pending rotation survives restarts until
+  // proven, an automatic replacement, an explicit replacement or removal.
+  rpc FinishRotation(FinishRotationRequest) returns (FinishRotationResponse);
+  // The modem accepted the factory password in a fresh login; learns it.
+  // Without `replace`: only when no modem is learned (first discovery, or
+  // after an explicit replacement); modem_generation becomes 1 if it was 0,
+  // else stays. Report FACTORY (generation 1) or REPLACED.
+  // With `replace` (automatic replacement, permitted, never required): only
+  // when `modem` differs from learned_modem; modem_generation + 1, pending
+  // dropped. Report REPLACED. The response names the generation.
+  rpc LearnModem(LearnModemRequest) returns (LearnModemResponse);
+  // Any other state change; it changes no password. FACTORY: the learned
+  // modem accepts the factory password again (reset), proven as for
+  // ABANDONED; FAILED_PRECONDITION while a rotation is pending (finish it
+  // first, ABANDONED with that same factory login). The rotated password
+  // stays as the last confirmed one. NOT_FOUND, MISMATCH: nothing changes.
+  // FACTORY_PASSWORD_REJECTED: the modem explicitly refused the factory
+  // password in a fresh login the LTE service was allowed to make with it
+  // (no modem learned, or the learned modem after its rotated and pending
+  // passwords were refused too); never for a connectivity failure, a
+  // timeout or a different modem (MISMATCH). Allowed before learning
+  // (modem_generation 0) and with a rotation pending; nothing changes.
+  // ROTATED: the service logged in afresh to the learned modem with the
+  // current rotated password, for example after NOT_FOUND. Finish any
+  // pending rotation first. FAILED_PRECONDITION unless logged_in_modem is
+  // non-empty and equals learned_modem byte for byte, the agent holds a
+  // rotated password for this generation and no rotation is pending.
+  // For every state, validate first. Reporting the current state again is
+  // OK without effect: no new report, sequence increment or watch event.
+  rpc ReportState(ReportStateRequest) returns (ReportStateResponse);
+}
+
+message WatchBindingRequest {}
+
+message LteBinding {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // No LTE modem expected: do nothing.
+    STATE_NONE = 1;
+    STATE_CURRENT = 2;
+  }
+  State state = 1;
+  string intent_id = 2;
+  int32 intent_revision = 3;
+  // Plaintext, for this socket only. Empty when not held.
+  string factory_password = 4;
+  // The learned modem's identity as the LTE service gave it, compared byte
+  // for byte. Empty: none learned in this generation.
+  bytes learned_modem = 5;
+  uint32 modem_generation = 6;
+  // The last confirmed rotated password and the generation that confirmed
+  // it; may be an earlier modem's.
+  string rotated_password = 7;
+  uint32 rotated_modem_generation = 8;
+  // The unresolved rotation, if any.
+  PendingRotation pending = 9;
+}
+
+message PendingRotation {
+  string rotation_id = 1;
+  string password = 2;
+  uint32 modem_generation = 3;
+}
+
+message BeginRotationRequest {
+  string intent_id = 1;
+  uint32 modem_generation = 2;
+  // Chosen by the LTE service, unique per rotation (a UUID).
+  string rotation_id = 3;
+  string password = 4;
+}
+message BeginRotationResponse {}
+
+message FinishRotationRequest {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_COMMITTED = 1;
+    OUTCOME_ABANDONED = 2;
+  }
+  string intent_id = 1;
+  uint32 modem_generation = 2;
+  string rotation_id = 3;
+  Outcome outcome = 4;
+  // The modem identity read in the fresh login that proves the outcome,
+  // in the form given to LearnModem.
+  bytes logged_in_modem = 5;
+}
+message FinishRotationResponse {}
+
+message LearnModemRequest {
+  string intent_id = 1;
+  uint32 modem_generation = 2;
+  // What identifies the modem to the LTE service, compared byte for byte
+  // (FinishRotation.logged_in_modem). Stays on the device.
+  bytes modem = 3;
+  bool replace = 4;
+  // What the LTE service read from the modem in that login. The agent keeps
+  // it with the learned modem and puts it, signed in clear, in every report
+  // (wendycloud.v2.LteModemReport.inventory). Each field at most 128 bytes
+  // of UTF-8, else INVALID_ARGUMENT.
+  LteModemInventory inventory = 5;
+}
+
+// The same fields as wendycloud.v2.LteModemInventory.
+message LteModemInventory {
+  string serial = 1;
+  string manufacturer = 2;
+  string model = 3;
+  string firmware_revision = 4;
+}
+message LearnModemResponse {
+  uint32 modem_generation = 1;
+}
+
+enum LteReportedState {
+  LTE_REPORTED_STATE_UNSPECIFIED = 0;
+  LTE_REPORTED_STATE_NOT_FOUND = 1;
+  LTE_REPORTED_STATE_FACTORY = 2;
+  LTE_REPORTED_STATE_MISMATCH = 3;
+  LTE_REPORTED_STATE_FACTORY_PASSWORD_REJECTED = 4;
+  LTE_REPORTED_STATE_ROTATED = 5;
+}
+
+message ReportStateRequest {
+  string intent_id = 1;
+  uint32 modem_generation = 2;
+  LteReportedState state = 3;
+  // ROTATED only. The identity read in the fresh login, as in FinishRotation.
+  bytes logged_in_modem = 4;
+}
+message ReportStateResponse {}

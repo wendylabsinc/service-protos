@@ -135,7 +135,7 @@ Rules:
 - **Device.** Checks, after the chain and signature: `valid_until` present
   (`validity_missing`), `valid_until − iat` within the platform cap
   (`above_platform_cap`, so a cloud that skipped the accept check gains
-  nothing), and trusted now `< valid_until` (`stale`; strict, like `expiry`).
+  nothing), and trusted now `< valid_until` + 60 s (`stale`; `valid_until` is the operator's clock, the device's may be 60 s off).
   The device tolerates 5 minutes (300 s) over the platform cap; Cloud does not.
   Trusted now is the TSA/checkpoint time when present, else the device clock.
 - **The device does not check the request `expiry` or the ±60 s `iat` window
@@ -174,7 +174,8 @@ device's trusted time; at `accept`, `tenant_cap_seconds` is the tenant's cap.
 |---|---|---|
 | `control-container-valid` | device | valid: `valid_until` = `iat` + 60 days, trusted now `iat` + 10 s |
 | `call-expiry-ignored-valid` | device | valid: the same entry 14 days later, long past the 30 s `expiry` |
-| `past-valid-until-invalid` | device | `stale`: trusted now = `valid_until` |
+| `past-valid-until-within-allowance-valid` | device | valid: trusted now = `valid_until` + 59 s |
+| `past-valid-until-invalid` | device | `stale`: trusted now = `valid_until` + 61 s |
 | `valid-until-missing-invalid` | device | `validity_missing` |
 | `platform-cap-tolerance-boundary-device-valid` | device | valid: `valid_until` = `iat` + 365 days + 5 min |
 | `above-platform-cap-device-invalid` | device | `above_platform_cap`: `valid_until` = `iat` + 365 days + 5 min + 1 s |

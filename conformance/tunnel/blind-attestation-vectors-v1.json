@@ -984,7 +984,7 @@
     {
       "name": "principal-request-expired",
       "target": "principal_request",
-      "mutation": "now_at_expiry",
+      "mutation": "now_at_expiry_plus_61",
       "expected": "REJECT_TIME"
     },
     {
@@ -1069,7 +1069,7 @@
     {
       "name": "pki-expired",
       "target": "pki_attestation",
-      "mutation": "now_at_expiry",
+      "mutation": "now_at_expiry_plus_61",
       "expected": "REJECT_TIME"
     },
     {
@@ -1117,7 +1117,7 @@
     {
       "name": "session-starts-before-attestation",
       "target": "session",
-      "mutation": "iat_to_attestation_iat_minus_1",
+      "mutation": "grant_window_back_61",
       "expected": "REJECT_TIME"
     },
     {
@@ -1205,6 +1205,26 @@
       "expected": "ALREADY_EXISTS"
     }
   ],
+  "clock_allowance_cases": [
+    {
+      "name": "principal-request-within-allowance-valid",
+      "target": "principal_request",
+      "mutation": "now_at_expiry_plus_59",
+      "expected": "ACCEPT_TIME"
+    },
+    {
+      "name": "pki-within-allowance-valid",
+      "target": "pki_attestation",
+      "mutation": "now_at_expiry_plus_59",
+      "expected": "ACCEPT_TIME"
+    },
+    {
+      "name": "session-starts-within-allowance-valid",
+      "target": "session",
+      "mutation": "grant_window_back_59",
+      "expected": "ACCEPT_TIME"
+    }
+  ],
   "principal_request_replay_cases": [
     {
       "name": "first-use-consumes-descriptor-nonce",
@@ -1212,8 +1232,8 @@
       "descriptor_nonce": "tunnel-vector-nonce-0001",
       "body_request_id_hex": "00112233445566778899aabbccddeeff",
       "descriptor_expiry_unix_seconds": 1786302060,
-      "verifier_clock_skew_seconds": 120,
-      "retain_through_unix_seconds": 1786302180,
+      "verifier_clock_skew_seconds": 60,
+      "retain_through_unix_seconds": 1786302120,
       "expected_status": "OK",
       "expected_nonce_consumed": true
     },
@@ -1223,8 +1243,8 @@
       "descriptor_nonce": "tunnel-vector-nonce-0001",
       "body_request_id_hex": "00112233445566778899aabbccddeeff",
       "descriptor_expiry_unix_seconds": 1786302060,
-      "verifier_clock_skew_seconds": 120,
-      "retain_through_unix_seconds": 1786302180,
+      "verifier_clock_skew_seconds": 60,
+      "retain_through_unix_seconds": 1786302120,
       "expected_status": "ALREADY_EXISTS",
       "expected_rejection": "ALREADY_EXISTS",
       "expected_nonce_consumed": true,
@@ -1235,8 +1255,8 @@
       "event": "reap",
       "descriptor_nonce": "tunnel-vector-nonce-0001",
       "body_request_id_hex": "00112233445566778899aabbccddeeff",
-      "now_unix_seconds": 1786302181,
-      "retain_through_unix_seconds": 1786302180,
+      "now_unix_seconds": 1786302121,
+      "retain_through_unix_seconds": 1786302120,
       "expected_status": "OK",
       "expected_nonce_consumed": false
     }

@@ -74,7 +74,7 @@ them.
 | 7 | `target` = your SPIFFE URI, or `""` | `target_mismatch` |
 | 8 | `genTime` ≥ `notarized_at` − 5 s (exactly −5 s passes) | `skew` |
 | 9 | `max_id` ≥ your checkpoint high-water mark (equal passes) | `rollback` |
-| 10 | trusted now ≤ `expires_at` (equal is still fresh) | `stale` |
+| 10 | trusted now ≤ `expires_at` + 60 s (`expires_at` is pki-core's clock; the device's may be 60 s off) | `stale` |
 
 Then set the mark: `mark = max(mark, max_id)`. This checkpoint mark is not the
 entry high-water mark. Entries up to `max_id` must still be fetched and
@@ -132,7 +132,8 @@ and, if invalid, `refusal`. Each vector is independent: no state carries over.
 | `tenant-mismatch-invalid` | `tenant_mismatch` |
 | `target-mismatch-invalid` | `target_mismatch`: another device of the same tenant |
 | `rollback-invalid` | `rollback`: `high_water_mark` = `max_id` + 1 |
-| `stale-invalid` | `stale`: `verify_at` = `expires_at` + 1 |
+| `stale-within-allowance-valid` | valid: `verify_at` = `expires_at` + 59 |
+| `stale-invalid` | `stale`: `verify_at` = `expires_at` + 61 |
 
 ## Generation
 
