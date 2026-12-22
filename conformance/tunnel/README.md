@@ -27,7 +27,7 @@ Implementations must test these invariants before enabling the v1 services:
   first use consumes it and an identical duplicate is rejected. The body's
   16-byte `request_id` is only an opaque caller request/idempotency identifier,
   never a second replay key. Replay state is retained through descriptor expiry
-  plus verifier clock skew and then reaped.
+  plus 60 seconds of verifier clock skew and then reaped.
 - Pki-core derives the request verifier and algorithm from the validated leaf
   and extracts its tenant from the Wendy SPIFFE SAN. Tunnel v1 permits only
   RFC 9964 ML-DSA-44/65/87 (default ML-DSA-65); ES256 is not authorized for
@@ -174,7 +174,9 @@ The authoritative blind-attestation fixture is organized as:
   has a 60 s lifetime and `relay_exp - iat` = 3600) must be refused with
   `REJECT_TIME`. The matching `_59` recipes here must be accepted
   (`ACCEPT_TIME`: the time checks pass; every other check is as in the base
-  artifact). The grant recipes move the whole window, not `iat` alone, so
+  artifact). For a tunnel principal request, PKI checks the descriptor window
+  with `iat <= now + 60` and `now < expiry + 60`. This recipe covers that
+  window alone. The grant recipes move the whole window, not `iat` alone, so
   neither case trips the 60 s grant lifetime or the 3600 s `relay_exp` cap. The exact 60 s boundary second is not pinned. The grant's
   `exp <= attestation exp` cap has no allowance (`session-outlives-attestation`).
 
