@@ -17,7 +17,7 @@ Each `vectors[]` entry:
 
 - `name` — vector id.
 - `inputs` — the fixed SET inputs: `issuer`, `audience`, `event_uri`, `subject`,
-  `reason`, `jti`, `iat`, `exp`, and (pki-core-bound shapes only) `sub_id_uri`.
+  `reason`, `jti`, `iat`, `exp`, and `sub_id_uri` for URI subjects.
 - `canonical_payload_hex` / `canonical_payload_utf8` — the **exact canonical payload
   bytes** wendy-auth signs. Deterministic: JSON with lexicographically sorted keys
   (Foundation `JSONSerialization .sortedKeys`; note forward slashes are escaped as
@@ -43,7 +43,7 @@ Each `vectors[]` entry:
   `exp` in SETs): pki-core's `verifySpine` uses it as the replay/freshness bound
   (now ∈ [iat−60 s, exp+60 s], the one 60 s clock rule) and reaps `ssf_replay` rows at `exp` + 60 s (a SET is accepted until then, so the `jti` must be remembered until then).
 - **Subject shape, per receiver:**
-  - cloud-bound: per-event `subject: {format:"iss_sub", iss, sub}`, no top-level
+  - cloud-bound principal events from wendy-auth: per-event `subject: {format:"iss_sub", iss, sub}`, no top-level
     `sub_id`.
   - pki-core-bound (RISC account-disabled/purged, CAEP session-revoked): additionally
     top-level
@@ -88,11 +88,10 @@ tenant, or let the system realm act on a principal event. So the rule is an
 
 - **`iss == system` AND event-type ∈ {tenant-lifecycle}** → accept. For this class
   ONLY: verify the JWS against the **system realm** JWKS, and **do NOT** gate on
-  subject-realm == issuer (the `sub_id` tenant belongs to the purged realm, not the
-  system issuer). Then map `sub_id` `<tenant_uuid>` → the receiver's own tenant/org
-  record and run **tenant offboarding** (cloud: org offboard; pki-core:
-  `OffboardTenant`), idempotent on the SET `jti`; ack `accepted=true` on already-seen
-  or unknown/never-provisioned tenant.
+  subject-realm == issuer. Map the verified `sub_id` tenant UUID to the receiver's
+  tenant record and dispatch by the exact event type. Only a verified
+  **`tenant-deleted`** triggers offboarding. Handle it idempotently by SET `jti`
+  and acknowledge an already-seen or unknown tenant with `accepted=true`.
 - **tenant-lifecycle event-type REQUIRES `iss == system`** → a `tenant-deleted`
   signed by a *tenant* realm MUST be **rejected**. (A tenant realm cannot delete
   itself or another tenant via this channel.)
@@ -110,7 +109,7 @@ for the v1 payload-determinism vectors); `reject_reason` states why. Pinned case
 | `cloud-tenant-deleted-wrong-issuer-reject` | tenant realm | tenant-deleted | reject |
 | `pki-account-purged-system-issuer-reject` | system | account-purged (principal) | reject |
 
-**Receiver authority.** The system-signed SET is the **sole authority** for the
+**Receiver authority.** A verified system-signed `tenant-deleted` is the **sole authority** for the
 offboard — there is no operator signature in this path (the cloud-initiated
 `DeleteOrganization` is retired; wendy-auth is the initiator, cloud/pki-core are
 notified-only per AAA §5.9). pki-core offboards directly on its own SET copy, no
@@ -376,34 +375,23 @@ cannot complete the attempt. See `docs/product-consent-v1.md` for the callback a
 
 ## Entitlements refresh hint (WDY-4587)
 
-Event-type `https://schemas.wendy.sh/secevent/entitlements-changed`, a Wendy-minted type: "the limits
-or feature switches of <tenant> changed". **Transmitter = wendy-auth, receiver = cloud only.**
+Wendy Auth sends `https://schemas.wendy.sh/secevent/entitlements-changed` to Cloud only
+when staff change a tenant's limits or switches. Deploy Cloud's receiver before enabling
+emission. Older receivers reject unknown system-signed lifecycle events.
 
-- **A tenant-lifecycle type** (the tenant is the subject, Wendy staff set the values): issuer = the
-  `system` realm, subject = the bare tenant `sub_id` `spiffe://wendy.sh/tenant/<tenant_uuid>`, no
-  `iss_sub`. The bidirectional binding above holds: one signed by a tenant realm is rejected.
-- **Body** = `event_timestamp` and `reason_admin` only. `reason_admin` is audit text; a receiver
-  never dispatches on it.
-- **It carries no state and grants nothing.** The receiver dedups on `jti`, then re-reads the tenant
-  through `wendyauth.v1.AuthFabric/GetTenantEntitlements` (`tenant_uuid` from `sub_id`) and converges
-  its mirror from that answer, applying it only when its `as_of_unix_micros` is newer than the one it
-  holds. It must not raise, lower, switch or change anything from the SET content itself. Replays,
-  reordering and duplicates are therefore harmless (the newest read wins), so the event is not ordered.
-- A receiver that does not know the type does **not** ack it: today's cloud refuses a system-signed
-  SET of an unknown lifecycle type with `INVALID_ARGUMENT`, and wendy-auth dead-letters it. Emission
-  therefore stays off until cloud handles the type (below). Unknown or never-provisioned tenant:
-  `accepted=true`, no change. The read is advertised through `GetCapabilities`; a caller that does not
-  see it there does not call it.
-- **Emission is off by default** in wendy-auth (`WENDY_AUTH_SET_ENTITLEMENTS_CHANGED`) and is switched
-  on once cloud on that environment handles the hint.
+- Require the `system` realm issuer and a bare tenant `sub_id` of
+  `spiffe://wendy.sh/tenant/<tenant_uuid>`. There is no per-event `iss_sub`.
+- The body contains only `event_timestamp` and `reason_admin` (audit text).
+  The hint itself never changes access, sets a value or offboards a tenant.
+- Deduplicate by `jti`. Acknowledge unknown or never-provisioned tenants with
+  `accepted=true` and no change. For a known tenant, refresh the mirror through
+  `wendyauth.v1.AuthFabric/GetTenantEntitlements` using the UUID from `sub_id`
+  once the method is advertised by `GetCapabilities`.
+- Apply only a snapshot with a newer `as_of_unix_micros`. Reordered hints and
+  late responses cannot overwrite newer state. A failed read supplies no snapshot.
 
-| vector | iss | expect |
-|---|---|---|
-| `cloud-entitlements-changed-sub-id` | system | accept |
-| `cloud-entitlements-changed-wrong-issuer-reject` | tenant realm | reject |
-
-Pending: the bytes for these two vectors come from wendy-auth and are not in
-`set-vectors-v1.json` yet.
+The vectors below use the tenant lifecycle payload builder with
+`reason_admin.en` set to `entitlements_changed`.
 
 ## Coverage (v1)
 
@@ -433,8 +421,8 @@ Pending: the bytes for these two vectors come from wendy-auth and are not in
 | `pki-tenant-disabled-sub-id` | tenant-disabled, system-realm iss, tenant sub_id, pki aud (accept) |
 | `pki-tenant-enabled-sub-id` | tenant-enabled, system-realm iss, tenant sub_id, pki aud (accept) |
 | `pki-tenant-disabled-wrong-issuer-reject` | tenant-disabled signed by a tenant realm — MUST reject |
-| `cloud-entitlements-changed-sub-id` | entitlements-changed refresh hint, system-realm iss, tenant sub_id, cloud aud (accept). Pending: bytes from wendy-auth |
-| `cloud-entitlements-changed-wrong-issuer-reject` | entitlements-changed signed by a tenant realm — MUST reject. Pending: bytes from wendy-auth |
+| `cloud-entitlements-changed-sub-id` | entitlements-changed, system-realm iss, tenant sub_id, Cloud aud (accept and refresh only) |
+| `cloud-entitlements-changed-wrong-issuer-reject` | entitlements-changed signed by a tenant realm (reject) |
 
 ## Notes / limitations
 

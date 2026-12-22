@@ -16,20 +16,13 @@ service SecurityEventService {
   // rule for access changes except for the specific completion described below.
   // A SET alone can never authorize a role assignment.
   //
-  // Tenant-lifecycle carve-out (event-type https://schemas.wendy.sh/secevent/tenant-deleted):
-  // these SETs are realm-scoped, not principal-scoped, and MUST be signed by the `system`
-  // realm (iss = .../realms/system) — the tenant realm's keys are gone post-purge, so its
-  // JWKS can never resolve. Receiver MUST, for this event-type ONLY: accept iss = system
-  // realm, and NOT gate on subject-realm == issuer (the sub_id tenant belongs to the
-  // deleted realm, not the system issuer). The subject is the top-level
-  // sub_id {format:"uri", uri:"spiffe://wendy.sh/tenant/<tenant_uuid>"}; there is no
-  // per-event iss_sub subject. The binding is bidirectional: tenant-lifecycle types
-  // REQUIRE iss = system (reject a tenant-realm-signed tenant-deleted), and a system
-  // issuer is rejected for any non-tenant-lifecycle (principal) event. This SET alone
-  // authorizes the receiver's tenant offboard — there is no operator signature in this
-  // path (AAA §5.9: wendy-auth initiates, cloud/pki-core are notified-only). See
-  // conformance/set/README.md. All other event-types keep the iss->realm and
-  // subject-realm==issuer rules unchanged.
+  // Tenant-lifecycle SETs are realm-scoped. Require the system issuer (iss = .../realms/system)
+  // and a top-level sub_id {format:"uri", uri:"spiffe://wendy.sh/tenant/<tenant_uuid>"}.
+  // There is no per-event iss_sub. The tenant realm's keys may already be gone after purge.
+  // Verify against the system realm JWKS and omit subject-realm == issuer only for these types.
+  // Reject tenant-realm issuers for lifecycle events and system issuers for principal events.
+  // Dispatch on the exact verified event type. Only https://schemas.wendy.sh/secevent/tenant-deleted
+  // authorizes offboarding, with no operator signature (AAA §5.9). See conformance/set/README.md.
   //
   // tenant-disabled / tenant-enabled (WDY-3543, event-types
   // https://schemas.wendy.sh/secevent/tenant-disabled and .../tenant-enabled) are
@@ -83,16 +76,10 @@ service SecurityEventService {
   // with marking the current attempt applied. Superseded, stale or mismatched
   // events cannot change access. See conformance/set/README.md and docs/product-consent-v1.md.
   //
-  // Entitlements refresh hint (WDY-4587, event-type
-  // https://schemas.wendy.sh/secevent/entitlements-changed): "the limits or switches of
-  // <tenant> changed". Transmitter wendy-auth, receiver cloud only. A tenant-lifecycle type:
-  // system-realm issuer, bare tenant sub_id, the same bidirectional binding. Body:
-  // event_timestamp and reason_admin (audit text, never dispatched on). It grants, removes and
-  // changes NOTHING by itself: the receiver re-reads the tenant through
-  // AuthFabric.GetTenantEntitlements and converges its mirror from that answer. Today's cloud
-  // refuses a system-signed SET of a lifecycle type it does not know (INVALID_ARGUMENT) and
-  // wendy-auth dead-letters it, so emission stays off until cloud handles this type. See
-  // conformance/set/README.md.
+  // https://schemas.wendy.sh/secevent/entitlements-changed (WDY-4587) is a tenant-lifecycle
+  // refresh hint from wendy-auth to Cloud only. Its body contains event_timestamp and
+  // reason_admin (audit text). It grants no access and never triggers offboarding.
+  // Refresh from AuthFabric.GetTenantEntitlements. Deploy receiver support before emission.
   rpc PushSecurityEvent(Envelope) returns (PushSecurityEventAck);
 }
 
