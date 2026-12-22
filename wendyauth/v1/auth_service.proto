@@ -27,6 +27,12 @@ service AuthFabric {
   // Cloud-runtime only. Malformed, unknown and out-of-scope tenants are PERMISSION_DENIED.
   // The system realm is never readable. No member or credential data is returned.
   rpc ListRealmGroups(ListRealmGroupsRequest) returns (ListRealmGroupsResponse);
+
+  // Cloud runtime only, advertised through GetCapabilities. Records a durably staged
+  // role assignment for the latest unused, unexpired attempt in a tenant realm. Repeating
+  // the same confirmation while pending succeeds. This neither enables the account nor applies the role.
+  // See docs/product-consent-v1.md for binding, retry and callback requirements.
+  rpc ConfirmProductConsent(ConfirmProductConsentRequest) returns (ConfirmProductConsentResponse);
 }
 
 message GetCapabilitiesRequest {
@@ -120,3 +126,20 @@ enum RealmGroupSource {
   REALM_GROUP_SOURCE_LOCAL       = 1; // managed in wendy-auth
   REALM_GROUP_SOURCE_FEDERATED   = 2; // delivered by an identity provider at sign-in
 }
+
+// Cloud derives these values from the verified event and the committed pending assignment.
+// All fields are required. The tenant UUID must still identify the named realm.
+message ConfirmProductConsentRequest {
+  string correlation_id = 1;      // end-to-end trace id
+  string realm = 2;               // realm slug from the issuer
+  string tenant_uuid = 3;         // immutable tenant UUID
+  string consent_id = 4;          // one attempt
+  string service_account_sub = 5; // event subject in this realm
+  string consented_by = 6;        // sub of the user who signed the assignment
+  string product = 7;             // product registry id
+  uint32 manifest_version = 8;
+  string cloud_role = 9;          // built-in role name from the manifest
+}
+
+// OK acknowledges durable confirmation of this exact attempt.
+message ConfirmProductConsentResponse {}

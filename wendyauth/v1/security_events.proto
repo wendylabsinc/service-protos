@@ -3,7 +3,8 @@ package wendyauth.v1;
 
 import "wendyauth/v1/envelope.proto";  // Envelope, SignedArtifact
 
-// Fail-safe / revoke-only SSF/CAEP push channel (AAA contract §6).
+// SSF/CAEP push channel (AAA contract §6). The product activation event below
+// completes a pending assignment authorized by a separately signed request.
 // Implemented by BOTH cloud and pki-core (receivers); wendy-auth is the transmitter, except
 // for the x509 credential-change (certificate revoked), which pki-core transmits to cloud (WDY-3409).
 // Proposed by wendy-auth (W4) — pending joint agreement with the cloud + pki-core
@@ -11,7 +12,9 @@ import "wendyauth/v1/envelope.proto";  // Envelope, SignedArtifact
 service SecurityEventService {
   // The SET rides in Envelope.signed_artifact { kind:"set+jwt", value:<compact JWS> }.
   // Receiver MUST: verify the JWS against the realm JWKS (iss->realm), enforce aud==self,
-  // dedup on the SET jti, dispatch on the 'events' claim, and act REVOKE-ONLY.
+  // dedup on the SET jti and dispatch on the 'events' claim. Keep the revoke-only
+  // rule for access changes except for the specific completion described below.
+  // A SET alone can never authorize a role assignment.
   //
   // Tenant-lifecycle carve-out (event-type https://schemas.wendy.sh/secevent/tenant-deleted):
   // these SETs are realm-scoped, not principal-scoped, and MUST be signed by the `system`
@@ -36,7 +39,7 @@ service SecurityEventService {
   // event_timestamp is required and orders them: the emitter makes it strictly
   // increase per tenant (last + 1 when it would not), a receiver applies one only
   // when it is not older than the last it applied, and refuses one later than the
-  // SET's iat plus clock skew. pki-core only.
+  // SET's iat + 60 s. pki-core only.
   //
   // Certificate revocation (WDY-3409) is CAEP credential-change with credential_type x509,
   // change_type revoke, issued by pki-core (iss = pki-core's public host per env, verified
@@ -62,6 +65,23 @@ service SecurityEventService {
   // increasing per (tenant, sub, group) in commit order). It removes and never grants: a
   // group is added only from the member's own verified token issued after the last removal
   // (iat greater than that removal's event_timestamp). See conformance/set/README.md.
+  //
+  // Product service account created (WDY-4638, event-type
+  // https://schemas.wendy.sh/secevent/product-service-account-created): wendy-auth created, or
+  // reuses, a product's service account in the tenant for one consent attempt. Transmitter
+  // wendy-auth, receiver cloud only. Signed by the tenant realm, never the system realm, subject =
+  // per-event iss_sub (the service account). Body: event_timestamp, reason_admin, product,
+  // product_name, manifest_version, cloud_role, consent_id, consented_by, consent_kind. It grants
+  // nothing: on a first consent cloud makes the member row bare (no role, no binding of any kind);
+  // the consenting user's signed UpdateMemberRole stages a role without applying it.
+  //
+  // Product consent activated (WDY-4638, event-type
+  // https://schemas.wendy.sh/secevent/product-consent-activated): same tenant realm,
+  // receiver, subject and consent fields as product-service-account-created. Auth
+  // queues this event only on successful callback commit, with the activation time
+  // and a distinct jti. Cloud applies the exact pending assignment once, atomically
+  // with marking the current attempt applied. Superseded, stale or mismatched
+  // events cannot change access. See conformance/set/README.md and docs/product-consent-v1.md.
   rpc PushSecurityEvent(Envelope) returns (PushSecurityEventAck);
 }
 
