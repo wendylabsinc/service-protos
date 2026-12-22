@@ -3,9 +3,10 @@
 A tenant user connects a Wendy product with one Allow in wendy-auth. wendy-auth creates the
 product's service account (SA) in the tenant realm, bound to the product's registered key, and
 tells cloud over the existing security-event channel. The browser then goes to cloud, where the
-user's own signed request grants the role the product's manifest names. Cloud confirms the
-committed assignment directly to wendy-auth. The browser returns to wendy-auth to complete the
-attempt and receive the product redirect. No second user decision is required.
+user's signed request stages the manifest's role. Cloud confirms the pending assignment to
+wendy-auth. When the browser returns, wendy-auth completes the attempt and queues the signed
+activation event in one transaction. Cloud applies the staged role on receipt of that event.
+The flow needs just one Allow.
 
 WDY-4639 implements the wendy-auth side and WDY-4640 implements the Cloud side. The wire
 contracts are in `conformance/set/README.md`, `wendycloud/v2/product_consent.proto`,
@@ -13,15 +14,18 @@ contracts are in `conformance/set/README.md`, `wendycloud/v2/product_consent.pro
 
 ```
 auth consent screen (Allow)
-  -> auth: SA created DISABLED, event queued in the same transaction
-  -> SET product-service-account-created  (auth -> cloud, back channel)
-       cloud: member row with NO role, pending consent recorded
+  -> auth: create a disabled SA or retain the existing connection, queue creation SET
+  -> SET product-service-account-created (auth -> cloud)
+       cloud: record the attempt, preserve the current role on re-consent
   -> leg A: browser auth -> cloud  /connect-product
        cloud page: GetProductConsent, user signs UpdateMemberRole
-  -> AuthFabric.ConfirmProductConsent (cloud -> auth after role assignment commits)
+       cloud: commit the pending assignment without changing effective access
+  -> AuthFabric.ConfirmProductConsent (cloud -> auth)
   -> leg B: browser cloud -> auth  <iss>/product-consent/callback
-       auth: state checked and consumed, first SA enabled only on confirmed success
-  -> browser auth -> product return address: a result, never a token
+       auth: on confirmed success, activate the manifest and queue the activation SET
+       browser: return to the product with the result
+  -> SET product-consent-activated (auth -> cloud, asynchronous)
+       cloud: apply the matching pending assignment once
 ```
 
 ## Invariant
@@ -40,6 +44,9 @@ previously approved rights.
   neither supply that confirmation nor choose which assignment counts.
 - **Disabled until success.** A first consent requires both a stored confirmation and the matching
   `granted` callback. A retry can reuse a disabled account. No background job enables it.
+- **No provisional access.** Neither staging nor confirmation changes effective Cloud rights.
+  A closed browser, failed confirmation or rejected callback leaves the prior role intact on
+  re-consent. A first connection has no Cloud role until activation.
 - **The product gets a result, never a token.** It gets its tokens itself, with its own key (RFC
   7523), once connected.
 
@@ -47,9 +54,9 @@ previously approved rights.
 
 | name | made by | form | where it travels |
 |---|---|---|---|
-| `consent_id` | wendy-auth, per attempt | `[A-Za-z0-9_-]{16,64}`; auth makes 128 random bits, base64url | the event, both browser legs, signed role change and Fabric confirmation |
+| `consent_id` | wendy-auth, per attempt | `[A-Za-z0-9_-]{16,64}`; auth makes 128 random bits, base64url | both events, both browser legs, signed role change and Fabric confirmation |
 | `state` | wendy-auth, per attempt | 256 random bits, base64url (43 chars) | leg A, leg B only; never in the event, never stored or logged by cloud |
-| `organization_id` | | the tenant UUID (== cloud `organizations.id`, == `Envelope.tenant`) | leg A, the event's envelope, signed role change and Fabric confirmation |
+| `organization_id` | | the tenant UUID (== cloud `organizations.id`, == `Envelope.tenant`) | leg A, both event envelopes, signed role change and Fabric confirmation |
 
 wendy-auth stores `state` hashed with: realm, `consent_id`, the consenting user's sub, the
 browser session that pressed Allow, an expiry of **15 minutes** from issue, and used/unused.
@@ -57,8 +64,8 @@ browser session that pressed Allow, an expiry of **15 minutes** from issue, and 
 An attempt is one press of Allow: a first consent, a retry of one that did not finish, or a
 re-consent to a wider manifest version. It is a **re-consent** only when the SA is connected now
 (enabled, with a recorded consent not removed); an SA never connected, or removed on the
-Connected products page, makes a **first** consent. The event carries which (`consent_kind`). Each attempt has a new `consent_id`, a new `state` and
-a new event.
+Connected products page, makes a **first** consent. Both events carry `consent_kind`. A new attempt gets its own
+`consent_id`, `state` and creation SET. Only successful completion queues an activation SET.
 
 ## Leg A: wendy-auth -> cloud
 
@@ -81,24 +88,29 @@ The cloud page:
    callback address. The attempt expires unused. A first SA stays disabled and a connected SA keeps its rights.
 3. Signs `OrganizationService.UpdateMemberRole` immediately using the returned
    `organization_id`, `member_user_id` as `user_id`, `role_id` and `consent_id` as
-   `product_consent_id`. The console displays progress while Cloud assigns and confirms the
+   `product_consent_id`. The console displays progress while Cloud stages and confirms the
    role. The only Allow or Deny appears in wendy-auth.
 4. Sends leg B with the result below. The page treats `state` as opaque and passes it on as is.
 
 | result | when |
 |---|---|
-| `granted` | Cloud committed the role and wendy-auth acknowledged the confirmation |
+| `granted` | Cloud committed the pending assignment and wendy-auth acknowledged the confirmation |
 | `forbidden` | `UpdateMemberRole` answered `PERMISSION_DENIED` |
 | `error` | any other failure after step 2 |
 
-## Confirming the assignment
+## Staging and confirming the assignment
 
 A normal role change omits `product_consent_id` and leaves all consent attempts untouched.
 A present field must contain a valid attempt ID. Cloud applies the usual signature,
-`member:set-role` and role permission checks. Before changing the role it also checks the
+`member:set-role` and role permission checks. Before staging the role it also checks the
 latest unexpired event for that tenant and member. The authenticated signer must match
 `(iss, consented_by)`, the member must match the service account, and the explicit `role_id`
-must resolve to the event's built-in role. A mismatch fails without assigning or confirming.
+must resolve to the event's built-in role. A mismatch fails without staging or confirming.
+
+Cloud durably associates the exact signed assignment with this attempt. It keeps the effective
+role and bindings unchanged. An identical retry can resume confirmation of the same pending
+assignment. Any different assignment needs a new attempt. A successful response for the
+consent path acknowledges staging and confirmation only.
 
 Only after commit, the Cloud runtime calls `wendyauth.v1.AuthFabric/ConfirmProductConsent`
 on the existing authenticated Fabric connection. Use the capability advertised by
@@ -109,9 +121,9 @@ on the existing authenticated Fabric connection. Use the capability advertised b
 | `correlation_id` | The request trace ID |
 | `realm`, `tenant_uuid` | The verified issuer's realm slug and its immutable tenant UUID |
 | `consent_id`, `product`, `manifest_version` | The verified event for the signed attempt |
-| `service_account_sub` | Event subject matching the assigned member |
+| `service_account_sub` | Event subject matching the staged member |
 | `consented_by` | Event consenter matching the authenticated signer |
-| `cloud_role` | Built-in role name matching the committed assignment and manifest |
+| `cloud_role` | Built-in role name matching the staged assignment and manifest |
 
 Wendy-auth admits only the Cloud runtime for that tenant. It verifies the realm and tenant
 together, excludes the system realm, and matches all consent fields to the latest unused,
@@ -144,7 +156,10 @@ wendy-auth:
    confirmation for that exact attempt and a new check of the consenter's required rights.
    Missing confirmation or lost rights produce an error. A browser result alone can never
    enable an account or update a connected product.
-3. Consumes the matching state and applies the outcome in one transaction.
+3. Consumes the matching state and applies the outcome in one transaction. Only on confirmed
+   success does it also enqueue `product-consent-activated` in the same transaction, using the
+   existing Cloud SET outbox. If the enqueue fails, activation and state consumption roll back
+   together. An unsuccessful or abandoned callback produces no activation event.
 
 | Outcome | First consent | Re-consent |
 |---|---|---|
@@ -152,8 +167,9 @@ wendy-auth:
 | `forbidden` | Delete the pending SA and show the missing permission | Keep the prior version |
 | Error, unconfirmed `granted` or unknown result | Leave the SA disabled for retry | Keep the prior version |
 
-After confirmed success, wendy-auth redirects immediately to the product. Other outcomes
-show a screen with a link back.
+After confirmed success, wendy-auth redirects immediately to the product. The redirect
+acknowledges the Auth transaction. The new Cloud role may still be pending while the outbox
+delivers the activation event. Other outcomes show a screen with a link back.
 
 ## Back to the product
 
@@ -167,7 +183,7 @@ consent screen (that entry is wendy-auth's, WDY-4639). No code, no token: the pr
 RFC 7523 grant at `issuer`'s token endpoint with `sub = subject`. A result is not proof; the grant
 is.
 
-## The event, cloud's side
+## Recording the creation event in Cloud
 
 `https://schemas.wendy.sh/secevent/product-service-account-created`, specified with its vectors in
 `conformance/set/README.md`. cloud verifies it like any principal SET, then:
@@ -177,16 +193,43 @@ is.
   or resets an existing one before anything else, to `role_source` `none`, no role and no
   binding of any kind, including the device-role binding cloud's `organization_members` trigger
   adds on every join (`default_device_role_id`, migration 000124);
-- on `reconsent`: the existing row keeps its role and bindings until the new grant;
+- on `reconsent`: the existing row keeps its role and bindings until activation;
 - records the consent under `consent_id` (once; a repeat changes nothing). A consent with a later
   `event_timestamp` for the same `(organization, sub)` replaces the earlier ones, which then
   answer `FAILED_PRECONDITION`; so does a consent 15 minutes after its `event_timestamp`, so a
   reopened leg-A URL cannot sign a grant for an attempt wendy-auth has dropped.
 
-It grants nothing. The only grant of any kind is the signed `UpdateMemberRole`. Until then a
-first-consent SA holds no cloud role and no binding by any path: not the organization's default
-role, not the default device role, and not the built-in member that a new SA gets on its first
-call today (`RealmMembershipProvisioner`).
+A first-consent SA remains without role or binding through staging and confirmation. Neither
+the organization's default role, the default device role nor the built-in member role on the
+first call (`RealmMembershipProvisioner`) applies while it waits.
 
-Removing a product on the Connected products page disables the SA in wendy-auth; that sends the
-existing account-disabled event. Nothing new.
+## Applying the activation event in Cloud
+
+`https://schemas.wendy.sh/secevent/product-consent-activated` is a tenant-realm principal
+SET addressed only to Cloud. It uses the creation event's body layout and the same tenant,
+issuer, service account subject, product and display name, manifest version, built-in role,
+consenter, consent kind and `consent_id`. Auth stamps the callback's activation time in
+`event_timestamp` and issues a new SET `jti`. The creation time still determines attempt
+ordering and the 15-minute callback deadline.
+
+1. Verify the signed SET, its audience, tenant and subject as for creation. Check the activation
+   timestamp against the original attempt window. Re-signing a delivery cannot extend it.
+2. Lock the current attempt and its exact staged assignment. Match the event fields above to
+   the attempt and the signed assignment. Require the same live tenant, member and role.
+   An event cannot create a missing attempt, stage a role, replace the signed role or revive
+   a disabled or removed connection.
+3. Apply the staged role and mark the attempt applied in one transaction. Acknowledge only
+   after commit. A duplicate delivery has no second effect, even if a different SET `jti`
+   arrives after another role change. A stale, superseded or mismatched activation changes
+   no rights. A delayed creation event cannot clear an applied role.
+
+The outbox retries transient failures and lost acknowledgments without another Allow.
+Each delivery signs the original activation data again with a fresh `jti`, `iat` and `exp`.
+Preserve the activation timestamp and attempt identity. Cloud deduplicates both SET deliveries
+and application of the staged assignment. A retry after rollback can still apply it once.
+An undelivered activation leaves the Cloud role unchanged. Use the existing outbox failure
+and redelivery procedures for persistent delivery errors.
+
+Removing a product on the Connected products page disables the SA in wendy-auth and sends
+the existing account-disabled event. Any outstanding activation for the removed connection
+can no longer grant access.

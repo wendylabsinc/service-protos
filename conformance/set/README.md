@@ -327,13 +327,13 @@ Event-type `https://schemas.wendy.sh/secevent/product-service-account-created`, 
 - **One per attempt.** A first consent, a retry of one that did not finish, and a re-consent to a wider manifest each send one with a new `consent_id`.
 - **It grants nothing.** cloud makes sure of the member row of `(iss, sub)` in `Envelope.tenant`, then records the consent under `consent_id` (a repeat changes nothing; a later `event_timestamp` for the same member replaces earlier consents):
   - `first`: a new row, or an existing row reset before anything else, has role source `none`, no role and **no binding of any kind**: not the organization default role, not the device-role binding that cloud's `organization_members` trigger adds on every join (`default_device_role_id`, migration 000124), not the first-call member. A removed and re-added product so loses what it held before.
-  - `reconsent`: the row keeps its role and bindings until the new grant.
+  - `reconsent`: the row keeps its role and bindings until the matching activation SET arrives.
 
   The user's signed `UpdateMemberRole` binds `product_consent_id` to this event. Cloud confirms the
-  committed role through `AuthFabric.ConfirmProductConsent` before wendy-auth can activate the SA.
+  staged assignment through `AuthFabric.ConfirmProductConsent`. Neither operation changes rights.
   See `docs/product-consent-v1.md` for retries and re-consent.
 - A `cloud_role` that is not a built-in role, or is `owner`: nothing recorded, `accepted=false`, one audit row.
-- A receiver that does not know the type acks it and ignores it, and the connect page then never finds the consent. So the switch is wendy-auth's **product registry**, not a flag: WDY-4639 ships it empty, and with no registered product there is no consent screen and no event. Each product is registered by its own later PR, only once Cloud handles this type and both services support the confirmation RPC.
+- A receiver that does not know the type acks it and ignores it, and the connect page then never finds the consent. So the switch is wendy-auth's **product registry**, not a flag: WDY-4639 ships it empty, and with no registered product there is no consent screen and no event. Each product is registered by its own later PR, only once Cloud handles both consent events and both services support the confirmation RPC.
 
 Hand-built to the SETBuilder canonical form (the script that built them first reproduced `cloud-membership-changed-iss-sub` byte for byte). wendy-auth's generator must reproduce them byte for byte when it starts emitting; body values: `product` `wendy-data`, `product_name` `Wendy Data`, `manifest_version` 1, `cloud_role` `viewer`, `consent_id` `consent-fixed-0001`, `consent_kind` `first`, `consented_by` `u-1`, subject `product-wendy-data`.
 
@@ -341,6 +341,38 @@ Hand-built to the SETBuilder canonical form (the script that built them first re
 |---|---|---|
 | `cloud-product-service-account-created-iss-sub` | tenant realm | accept |
 | `cloud-product-service-account-created-system-issuer-reject` | system | reject |
+
+## Product consent activated (WDY-4638)
+
+`https://schemas.wendy.sh/secevent/product-consent-activated` completes a signed, staged role
+assignment. Wendy-auth queues it for Cloud only in the transaction that activates the product
+after the confirmed callback. It is a tenant-realm principal event with the same issuer,
+audience, `Envelope.tenant`, per-event `iss_sub` and body layout as
+`product-service-account-created`. Reject a system issuer. The identifiers and consent data
+must match the original attempt, including `consent_id`, `consent_kind`, `consented_by`,
+`product`, `product_name`, `cloud_role` and `manifest_version`. `reason_admin` is audit text.
+Use a new `jti` and stamp `event_timestamp` at activation. A delivery retry keeps that timestamp
+and signs the same event data again with fresh `jti`, `iat` and `exp`.
+
+Run these stateful cases using the tenant creation vector above and a corresponding activation
+from wendy-auth's SETBuilder. Repeat for `reconsent` with an existing role. Validate the
+effective role and bindings at every step.
+
+| Case | Expected Cloud behavior |
+|---|---|
+| Creation, signed staging and Fabric confirmation only | First consent has no role. Re-consent retains all previous access. |
+| Browser closes or callback fails | No activation is queued. Effective rights stay unchanged. |
+| Activation without matching staging | No assignment, even after a later creation event. |
+| Successful callback and matching live activation | Apply the exact pending role and mark applied atomically. |
+| Changed issuer, tenant, subject, consenter, attempt, product, role, version or kind | No access change. |
+| Superseded, stale or removed connection | No access change. A fresh delivery time cannot revive an earlier attempt. |
+| Role transaction rolls back | No effective change or applied marker. Retry the delivery. |
+| Acknowledgment lost after commit | A repeat with the same or a new `jti` has no second effect. |
+| Delayed duplicate after an unrelated role change | Neither creation nor activation can undo the later change. |
+
+Exercise retry through the existing outbox. Count an echoed activation `jti` on a successful
+acknowledgment as delivery. An unavailable receiver or a receiver that ignores the new event
+cannot complete the attempt. See `docs/product-consent-v1.md` for the callback and delivery rules.
 
 ## Coverage (v1)
 
