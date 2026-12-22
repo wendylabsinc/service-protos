@@ -1232,8 +1232,8 @@
       "descriptor_nonce": "tunnel-vector-nonce-0001",
       "body_request_id_hex": "00112233445566778899aabbccddeeff",
       "descriptor_expiry_unix_seconds": 1786302060,
-      "verifier_clock_skew_seconds": 120,
-      "retain_through_unix_seconds": 1786302180,
+      "verifier_clock_skew_seconds": 60,
+      "retain_through_unix_seconds": 1786302120,
       "expected_status": "OK",
       "expected_nonce_consumed": true
     },
@@ -1243,8 +1243,8 @@
       "descriptor_nonce": "tunnel-vector-nonce-0001",
       "body_request_id_hex": "00112233445566778899aabbccddeeff",
       "descriptor_expiry_unix_seconds": 1786302060,
-      "verifier_clock_skew_seconds": 120,
-      "retain_through_unix_seconds": 1786302180,
+      "verifier_clock_skew_seconds": 60,
+      "retain_through_unix_seconds": 1786302120,
       "expected_status": "ALREADY_EXISTS",
       "expected_rejection": "ALREADY_EXISTS",
       "expected_nonce_consumed": true,
@@ -1255,8 +1255,8 @@
       "event": "reap",
       "descriptor_nonce": "tunnel-vector-nonce-0001",
       "body_request_id_hex": "00112233445566778899aabbccddeeff",
-      "now_unix_seconds": 1786302181,
-      "retain_through_unix_seconds": 1786302180,
+      "now_unix_seconds": 1786302121,
+      "retain_through_unix_seconds": 1786302120,
       "expected_status": "OK",
       "expected_nonce_consumed": false
     }
