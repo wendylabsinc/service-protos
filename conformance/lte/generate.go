@@ -419,6 +419,10 @@ func rotationVectors() []map[string]any {
 	finish := func(id, outcome string, gen int, loggedIn, expect string) step {
 		return step{"op": "finish", "rotation_id": id, "outcome": outcome, "generation": gen, "logged_in_modem": loggedIn, "expect": expect}
 	}
+	confirm := func(gen int, loggedIn, expect, state string, changed bool) step {
+		return step{"op": "report_state", "state": "rotated", "generation": gen, "logged_in_modem": loggedIn,
+			"expect": expect, "modem_state": state, "changed": changed}
+	}
 	st := func(s step, gen int, learned, rotated string, rotGen int, pending string) step {
 		s["after"] = map[string]any{"generation": gen, "learned": learned, "rotated": rotated, "rotated_generation": rotGen, "pending": pending}
 		return s
@@ -429,6 +433,31 @@ func rotationVectors() []map[string]any {
 			st(learn("A", 0, false, "ok"), 1, "A", "", 0, ""),
 			begin("r1", "P1", 1, "ok"),
 			st(finish("r1", "committed", 1, "A", "ok"), 1, "A", "P1", 1, "")),
+		v("reconnect-with-confirmed-password",
+			learn("A", 0, false, "ok"), begin("r1", "P1", 1, "ok"), finish("r1", "committed", 1, "A", "ok"),
+			confirm(1, "A", "ok", "rotated", false),
+			step{"op": "report_state", "state": "not_found", "generation": 1, "expect": "ok", "modem_state": "not_found", "changed": true},
+			restart(),
+			step{"op": "report_state", "state": "not_found", "generation": 1, "expect": "ok", "modem_state": "not_found", "changed": false},
+			confirm(0, "A", "precondition", "not_found", false),
+			confirm(1, "", "precondition", "not_found", false),
+			confirm(1, "B", "precondition", "not_found", false),
+			st(confirm(1, "A", "ok", "rotated", true), 1, "A", "P1", 1, ""),
+			restart(),
+			confirm(1, "A", "ok", "rotated", false),
+			confirm(1, "B", "precondition", "rotated", false)),
+		v("reconnect-needs-confirmed-password-in-current-generation",
+			confirm(0, "", "precondition", "not_found", false),
+			learn("A", 0, false, "ok"),
+			confirm(1, "A", "precondition", "factory", false),
+			begin("r1", "P1", 1, "ok"), finish("r1", "committed", 1, "A", "ok"),
+			begin("r2", "P2", 1, "ok"),
+			st(confirm(1, "A", "precondition", "rotated", false), 1, "A", "P1", 1, "r2"),
+			finish("r2", "abandoned", 1, "A", "ok"),
+			confirm(1, "A", "ok", "rotated", false),
+			learn("B", 1, true, "ok"),
+			confirm(1, "A", "precondition", "replaced", false),
+			st(confirm(2, "B", "precondition", "replaced", false), 2, "B", "P1", 1, "")),
 		v("begin-refused-while-pending-unresolved",
 			learn("A", 0, false, "ok"), begin("r1", "P1", 1, "ok"),
 			st(begin("r2", "P2", 1, "precondition"), 1, "A", "", 0, "r1")),
