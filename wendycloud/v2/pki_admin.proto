@@ -34,6 +34,16 @@ import "wendycloud/v2/signed_request.proto";
 // and the operator's own pki-core artifact (enrollment request, over-duration
 // request/approval/pickup JWS) stays a field of the signed payload.
 service PKIAdminService {
+  // D14. Gate: device:enroll for an existing device. No grant material or
+  // public key returned to the console.
+  rpc ListPendingDeviceRecoveries(ListPendingDeviceRecoveriesRequest) returns (ListPendingDeviceRecoveriesResponse);
+  // Signed, op approve_device_recovery or deny_device_recovery. The management
+  // request binds the device principal and pending_request_id. Gate: device:enroll.
+  // Signed; payload_type "wendycloud.v2.DecideDeviceRecoveryRequest".
+  rpc DecideDeviceRecovery(SignedRequest) returns (pkicore.v1.DecideDeviceRecoveryResponse) {
+    option (wendy.signed_request) = true;
+  }
+
   // --- Certificates ---
 
   // Tenant-wide certificate inventory. Gate: `pki:cert-list`. Signed, op
@@ -232,3 +242,33 @@ message CollectOverDurationRequest {
 
 message ListAuditLogRequest { string organization_id = 1; }
 message OffboardTenantRequest { string organization_id = 1; }
+
+message ListPendingDeviceRecoveriesRequest {
+  string organization_id = 1;
+  string device_id = 2;
+}
+
+message PendingDeviceRecovery {
+  string id = 1;
+  string serial = 2;
+  bytes csr_sha256 = 3;
+  int64 created_at_unix = 4;
+  int64 expired_at_unix = 5;
+}
+
+message ListPendingDeviceRecoveriesResponse {
+  repeated PendingDeviceRecovery requests = 1;
+}
+
+message DecideDeviceRecoveryRequest {
+  string organization_id = 1;
+  string device_id = 2;
+  string pending_request_id = 3;
+  DeviceRecoveryDecision decision = 4;
+}
+
+enum DeviceRecoveryDecision {
+  DEVICE_RECOVERY_DECISION_UNSPECIFIED = 0;
+  DEVICE_RECOVERY_DECISION_APPROVE = 1;
+  DEVICE_RECOVERY_DECISION_DENY = 2;
+}

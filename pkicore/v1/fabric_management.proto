@@ -30,7 +30,13 @@ service FabricManagementService {
   // grants nothing. payload = ListPendingOverDurationRequestsRequest.
   rpc ListPendingOverDurationRequests(wendyauth.v1.Envelope) returns (ListPendingOverDurationRequestsResponse);
 
+  // D14. payload = ListPendingDeviceRecoveriesRequest, scoped to one device.
+  rpc ListPendingDeviceRecoveries(wendyauth.v1.Envelope) returns (ListPendingDeviceRecoveriesResponse);
+
   // -- tier 3: signed operator request (signed_artifact "management-request+jws") --
+  // D14. payload = DecideDeviceRecoveryRequest with only signed_rights and
+  // (approval only) grant set. Copy signed_request from signed_artifact.
+  rpc DecideDeviceRecovery(wendyauth.v1.Envelope) returns (DecideDeviceRecoveryResponse);
   rpc SetTenantPolicy(wendyauth.v1.Envelope)       returns (SetTenantPolicyResponse);
   rpc OffboardTenant(wendyauth.v1.Envelope)        returns (OffboardTenantResponse);
   // payload = ListCertMetadataRequest. Paging and the WDY-3409 filters

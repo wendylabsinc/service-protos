@@ -203,7 +203,9 @@ func checkEntry(orgCA, opCA *x509.Certificate, top, v map[string]any) error {
 	if validUntil-iat > num(top["platform_cap_seconds"])+num(top["device_cap_tolerance_seconds"]) {
 		return refusal("above_platform_cap")
 	}
-	if num(v["trusted_now"]) >= validUntil {
+	// valid_until is the operator's clock: pass until 60 s after it (the one
+	// clock rule). The vectors do not pin the exact boundary second.
+	if num(v["trusted_now"]) >= validUntil+60 {
 		return refusal("stale")
 	}
 	return nil

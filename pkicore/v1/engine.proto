@@ -225,6 +225,9 @@ service CAEngine {
   // NEEDS_GRANT for the D14 post-expiry seam) is why renewal has its own RPC
   // rather than reusing IssueCertificate's response.
   rpc RenewCertificate(RenewCertificateRequest)                                   returns (RenewCertificateResponse);
+  // D14. The engine owns the immutable request, authorization and atomic pickup.
+  rpc ListPendingDeviceRecoveries(ListPendingDeviceRecoveriesRequest) returns (ListPendingDeviceRecoveriesResponse);
+  rpc DecideDeviceRecovery(DecideDeviceRecoveryRequest) returns (DecideDeviceRecoveryResponse);
 
   // Over-duration issuance (four-eyes). A request whose validity exceeds the
   // tenant ceiling is held pending a second operator signature rather than
@@ -1089,7 +1092,7 @@ message RecordPrincipalDisableRequest {
   string principal_uri = 2; // SPIFFE URI of the disabled principal (authority: from the verified SET sub_id)
   string event_type    = 3; // short form: "account-disabled" | "account-purged" (RISC; disable) | "session-revoked" (CAEP; audit only, WDY-3448)
   string source_jti    = 4; // the SET jti — idempotency key for the replay cache
-  int64  set_exp_unix  = 5; // the SET exp (unix seconds) — bounds the replay-cache row TTL
+  int64  set_exp_unix  = 5; // the SET exp (unix seconds) — the replay-cache row is kept until exp + 60 s
 }
 message RecordPrincipalDisableResponse {}
 
@@ -1103,7 +1106,7 @@ message RecordPrincipalDisableResponse {}
 message RecordTenantDeletedRequest {
   string tenant_id    = 1; // injected from gRPC metadata x-tenant-id (the deleted tenant, from the verified SET sub_id)
   string source_jti   = 2; // the SET jti — idempotency key for the replay cache
-  int64  set_exp_unix = 3; // the SET exp (unix seconds) — bounds the replay-cache row TTL
+  int64  set_exp_unix = 3; // the SET exp (unix seconds) — the replay-cache row is kept until exp + 60 s
 }
 message RecordTenantDeletedResponse {}
 
@@ -1115,8 +1118,8 @@ message RecordTenantLifecycleRequest {
   string tenant_id          = 1; // injected from gRPC metadata x-tenant-id (from the verified SET sub_id)
   string event_type         = 2; // short form: "tenant-disabled" | "tenant-enabled" | "tenant-renamed"
   string source_jti         = 3; // the SET jti — idempotency key for the replay cache
-  int64  set_exp_unix       = 4; // the SET exp (unix seconds) — bounds the replay-cache row TTL
-  int64  event_time_unix    = 5; // the event's event_timestamp — orders disable/enable, and separately renames (the fabric refuses one later than iat + skew)
+  int64  set_exp_unix       = 4; // the SET exp (unix seconds) — the replay-cache row is kept until exp + 60 s
+  int64  event_time_unix    = 5; // the event's event_timestamp — orders disable/enable, and separately renames (the fabric refuses one later than iat + 60 s)
   string old_slug           = 6; // tenant-renamed only: the slug the realm was renamed away from
   string new_slug           = 7; // tenant-renamed only: the realm's slug after the rename
   int64  alias_expires_unix = 8; // tenant-renamed only: until when old_slug still names this tenant (wendy-auth's alias grace)
@@ -1549,3 +1552,38 @@ message ValidateOperatorCertificateResponse {
   // with WDY-3648 and leaves this empty. Do not read it; never reuse field 5.
   bytes certificate = 5;
 }
+
+// Only WendyOS devices proving possession of the expired leaf's key and signing
+// a CSR with that same key may queue. Tenant comes from the authenticated route.
+// Duplicate polls of the same leaf and CSR return the same pending request.
+message ListPendingDeviceRecoveriesRequest {
+  string principal = 1; // Required canonical device SPIFFE URI within this tenant.
+}
+
+message PendingDeviceRecovery {
+  string id = 1; // Immutable opaque handle, unique per tenant, leaf and exact CSR.
+  string principal = 2;
+  string serial = 3; // Expired leaf, hex.
+  bytes csr_sha256 = 4; // SHA-256 of DER, never a PEM serialization.
+  bytes csr_spki_der = 5; // Verified by PKI and used only to bind the Cloud grant.
+  int64 created_at_unix = 6;
+  int64 expired_at_unix = 7;
+}
+
+message ListPendingDeviceRecoveriesResponse {
+  repeated PendingDeviceRecovery requests = 1;
+}
+
+// Decision, tenant, principal, pending_request_id and jti are taken ONLY from
+// the verified operator management JWS (op approve_device_recovery or
+// deny_device_recovery). Validate the row and consume the decision atomically.
+message DecideDeviceRecoveryRequest {
+  bytes signed_request = 1;
+  bytes signed_rights = 2; // Cloud device:enroll attestation for this operator and jti.
+  // Required only for approval. Verify the W9 grant against the queued
+  // principal and CSR key. Consume once on the same expired mTLS leaf and
+  // exact CSR at /v1/renew. Never return the grant to the operator or device.
+  bytes grant = 3;
+}
+
+message DecideDeviceRecoveryResponse {}

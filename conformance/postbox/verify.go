@@ -25,6 +25,9 @@ import (
 
 const maxSkew = 5 * time.Second
 
+// clockAllowance: a time written by another machine may be up to 60 s off.
+const clockAllowance = 60 * time.Second
+
 var (
 	oidCheckpointEKU = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 65441, 1, 8}
 	oidSignedData    = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 2}
@@ -149,8 +152,10 @@ func verifyCheckpoint(raw []byte, p params) (verdict, error) {
 	if *b.MaxID < p.hwm {
 		return verdict{}, refuse("rollback", "max_id %d below high-water mark %d", *b.MaxID, p.hwm)
 	}
-	// 10. Stale: now > expires_at (now == expires_at is still fresh).
-	if p.now.After(exp) {
+	// 10. Stale: now > expires_at + 60 s. expires_at is pki-core's clock; the
+	// device's may be up to 60 s off (the one clock rule). The vectors do not pin
+	// the exact boundary second.
+	if p.now.After(exp.Add(clockAllowance)) {
 		return verdict{}, refuse("stale", "expired at %s", exp)
 	}
 	return verdict{*b.MaxID, genTime}, nil
