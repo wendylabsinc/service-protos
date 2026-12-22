@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package wendycloud.v2;
+
+// Cloud serves this read on the existing Auth–Cloud fabric connection (WDY-4587).
+// Only the transport-authenticated wendy-auth runtime may call it for staff.
+// Other SET senders and tenant clients have no access.
+service TenantUsageService {
+  // Return a generic PERMISSION_DENIED for malformed, unknown or out-of-scope
+  // tenant UUIDs. A successful response contains all three totals for one tenant.
+  rpc GetTenantUsage(GetTenantUsageRequest) returns (GetTenantUsageResponse);
+}
+
+message GetTenantUsageRequest {
+  string correlation_id = 1;
+  string tenant_uuid = 2; // immutable tenant UUID
+}
+
+message GetTenantUsageResponse {
+  uint32 devices = 1; // every enrolled device, online or offline
+  uint32 sites = 2;
+  // Encrypted bytes of blobs referenced by retained releases, once per distinct digest.
+  uint64 registry_storage_bytes = 3;
+}
