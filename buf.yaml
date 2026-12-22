@@ -40,6 +40,8 @@ lint:
       - wendy/agent/services/v1/wendy_agent_v1_service.proto
     PACKAGE_SAME_GO_PACKAGE:
       # Preserve producer and existing consumer Go options; consumers override mappings.
+      - wendy/agent/apps/v1/lte_modem.proto
+      - wendy/agent/apps/v1/recording.proto
       - wendy/agent/services/v1/shared.proto
       - wendy/agent/services/v1/wendy_agent_v1_bluetooth.proto
       - wendy/agent/services/v1/wendy_agent_v1_container_service.proto
