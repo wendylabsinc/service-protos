@@ -9,7 +9,8 @@ presence ownership rules.
 `wendycloud.tunnel.v2` carries the same contract with a string target identity;
 see [Tunnel v2 wire conformance](#tunnel-v2-wire-conformance) at the end of this
 document. Everything between here and there is the v1 contract, and v2 inherits
-all of it.
+its base wire rules. The [direct connection profile](direct-connection.md) is
+optional in v2.
 
 Implementations must test these invariants before enabling the v1 services:
 
@@ -245,7 +246,7 @@ deployment, or any purpose beyond conformance testing.
 
 The authoritative contract is
 [`wendycloud/tunnel/v2/tunnel.proto`](../../wendycloud/tunnel/v2/tunnel.proto).
-It differs from v1 in exactly two lines: the package, and
+The original v2 identity update changed the package and this field:
 
 ```
 string target_asset_id = 1;   // was int64
@@ -253,8 +254,8 @@ string target_asset_id = 1;   // was int64
 
 `assets.id` has been a `uuid` since Cloud migration 000073. A uuid does not fit
 in an int64 and no truncation preserves identity, so v1's field could not be
-filled at all. Every other message, field number, rule, and domain string above
-applies to v2 unchanged.
+filled at all. The other base message fields, rules, and domain strings above
+apply to v2. Offer refusal and direct setup are v2 extensions.
 
 ### What v2 does not change
 

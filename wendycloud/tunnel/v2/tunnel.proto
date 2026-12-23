@@ -428,6 +428,10 @@ message CreateSessionRequest {
   // Exact canonical DER SPKI whose hash is bound by both signed artifacts and whose
   // private key must produce the caller JoinProof. Max 256 bytes.
   bytes caller_signing_public_key_spki_der = 4;
+  // Optional Cloud ML-DSA-65 JWS, typ "tunnel-direct-authorization+jws". It binds
+  // direct permission to SHA-256 of the exact compact session grant. Part of
+  // the exact CreateSession retry identity. See direct-connection.md.
+  string direct_setup_authorization_jws = 16; // Max 8192 ASCII bytes.
   reserved 5 to 15;
 }
 
@@ -452,12 +456,13 @@ message CreateSessionResponse {
 //   for single use, then returns OK with WAITING_FOR_ENDPOINTS. Merely
 //   reserving/queuing does NOT consume the separate Cloud grant jti.
 // * An exact byte-for-byte retry of the same compact grant and pki attestation
-//   plus the same caller SPKI and envelope canonical encoding is exempt from
+//   plus the same caller SPKI, envelope canonical encoding and direct setup
+//   authorization (if present) is exempt from
 //   attestation replay rejection and returns OK, exact_retry=true, with the
 //   current state. It never duplicates an agent offer or resets a deadline.
 // * Reuse of grant jti, session_id, attestation jti, or attestation hash with any
-//   different signed grant, pki attestation, caller SPKI, or envelope returns
-//   ALREADY_EXISTS and does not alter the original reservation.
+//   different signed grant, pki attestation, caller SPKI, envelope, or direct
+//   authorization returns ALREADY_EXISTS and does not alter the reservation.
 // * The Cloud grant jti becomes consumed atomically only when one verified
 //   caller proof and one verified agent proof are paired and state becomes
 //   ACTIVE. Partial proofs, failed proofs, disconnects, and CreateSession do not
@@ -561,6 +566,8 @@ message BrokerChallenge {
   bytes challenge_id = 1; // Fresh random 16 bytes, unique for this stream.
   bytes nonce = 2; // Fresh random 32 bytes.
   google.protobuf.Timestamp expires_at = 3; // At most 30 seconds after issue.
+  // JoinSession only. The broker supports direct setup for this reservation.
+  bool direct_setup_supported = 16;
   reserved 4 to 15;
 }
 
@@ -695,7 +702,63 @@ message JoinOpen {
 message JoinProof {
   bytes challenge_id = 1; // Exact 16-byte challenge identifier.
   bytes signature = 2; // Raw 64-byte P-256 ECDSA r || s.
+  // Presence signals peer support. Both peers must supply a valid extension.
+  DirectJoinProof direct = 16;
   reserved 3 to 15;
+}
+
+// Optional JoinProof extension. The ordinary JoinProof is still mandatory.
+// Encoding, state machine and UDP profile are in conformance/tunnel/direct-connection.md.
+message DirectJoinProof {
+  bytes key_agreement_public_key_spki_der = 1; // Canonical P-256 DER, max 256 bytes.
+  bytes signature = 2; // Raw 64-byte P-256 ECDSA r || s using the ordinary proof key.
+}
+
+message DirectUdpEndpoint {
+  bytes ip = 1; // Exactly 4 IPv4 or 16 IPv6 network-order bytes.
+  uint32 port = 2; // 1..65535.
+}
+
+message DirectSetupStart {
+  bytes attempt_id = 1; // Shared across both roles, exactly 16 random bytes.
+  DirectUdpEndpoint stun_server = 2; // Public STUN service endpoint.
+  bytes stun_username = 3; // Exactly 16 random bytes, unique per role and attempt.
+  bytes stun_password = 4; // Exactly 32 random bytes, unique per role and attempt.
+}
+
+// Canonically encoded HPKE plaintext. Role order is always caller, agent.
+message DirectPeerEndpoints {
+  DirectUdpEndpoint caller = 1;
+  DirectUdpEndpoint agent = 2;
+}
+
+// An authenticated JoinSession delivers this envelope to its intended role.
+// Info and AAD are reconstructed locally. The original offer is sealed separately.
+message DirectPeerEnvelope {
+  bytes attempt_id = 1;
+  HpkeSuite suite = 2;
+  bytes encapsulated_key = 3; // 65-byte uncompressed P-256 KEM public key.
+  bytes ciphertext = 4; // 36..64 bytes including the AES-GCM tag.
+}
+
+message DirectSetupStatus {
+  bytes attempt_id = 1;
+  oneof result {
+    bytes quic_binding = 2; // Exactly 32 bytes from the QUIC TLS exporter.
+    bool failed = 3; // Must be true.
+  }
+}
+
+enum DirectRoute {
+  DIRECT_ROUTE_UNSPECIFIED = 0;
+  DIRECT_ROUTE_RELAY = 1;
+  DIRECT_ROUTE_QUIC = 2;
+}
+
+// The broker sends one authoritative decision on both negotiated joins.
+message DirectRouteSelection {
+  bytes attempt_id = 1;
+  DirectRoute route = 2;
 }
 
 message TunnelFrame {
@@ -762,12 +825,13 @@ message IcmpEchoReply {
 }
 
 message JoinSessionRequest {
-  // State machine: exactly one open, exactly one proof after challenge, then
-  // frames only after JoinAccepted. A proof message carries no frame.
+  // Exactly one open, one proof after challenge, then messages after
+  // JoinAccepted. Negotiated direct setup gates frames on the route decision.
   oneof message {
     JoinOpen open = 1;
     JoinProof proof = 2;
     TunnelFrame frame = 3;
+    DirectSetupStatus direct_status = 16;
   }
   reserved 4 to 15;
 }
@@ -775,6 +839,7 @@ message JoinSessionRequest {
 message JoinAccepted {
   JoinRole role = 1;
   google.protobuf.Timestamp relay_expires_at = 2; // Exact grant relay_exp.
+  DirectSetupStart direct = 16; // Present on both joins or neither.
   reserved 3 to 15;
 }
 
@@ -796,6 +861,8 @@ message JoinSessionResponse {
     TunnelFrame frame = 3;
     // Field 16: 4..15 stay reserved (buf breaking forbids un-reserving them).
     SessionRefused refused = 16;
+    DirectPeerEnvelope direct_peer = 17;
+    DirectRouteSelection direct_route = 18;
   }
   reserved 4 to 15;
 }
