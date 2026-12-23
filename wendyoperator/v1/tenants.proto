@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package wendyoperator.v1;
+
+import "wendyauth/v1/envelope.proto";
+
+// Private fabric. Only the matching environment's Wendy Auth runtime may call.
+// Transport audiences are https://fabric.operator.dev.wendy.sh in dev and
+// https://fabric.operator.wendy.dev in prod. SET audiences append /ssf.
+// Only Envelope.tenant, the canonical UUID, selects the tenant across products.
+// Both methods require correlation_id.
+// Lifecycle transitions use wendyauth.v1.SecurityEventService.PushSecurityEvent
+// with SETs signed by the system realm using ML-DSA-65 only.
+service TenantService {
+  // msg_type = "tenant.apply". Payload is ApplyTenantRequest.
+  // An acknowledgement records durable intent, not workload availability.
+  rpc ApplyTenant(wendyauth.v1.Envelope) returns (TenantState);
+  // msg_type = "tenant.get". Empty payload.
+  rpc GetTenant(wendyauth.v1.Envelope) returns (TenantState);
+}
+
+message ProductSelection {
+  bool data = 1;
+  bool bridge = 2;
+  bool bi = 3;
+}
+
+message ApplyTenantRequest {
+  reserved 2;
+  reserved "data_slug";
+
+  // Strictly increasing per tenant, with identical retries allowed.
+  int64 revision = 1;
+  // Initial realm metadata. Later renames arrive as system-signed tenant-renamed events.
+  string realm = 3;
+  // Omitted on creation enables all registered products. Omitted on update
+  // preserves the existing selection. An explicit empty selection enables none.
+  ProductSelection products = 4;
+  // Pending signups must be created suspended. Resume only by tenant-enabled.
+  bool suspended = 5;
+}
+
+message TenantState {
+  reserved 7;
+  reserved "data_slug";
+
+  int64 revision = 1;
+  string lifecycle = 2;
+  ProductSelection products = 3;
+  bool ready = 4;
+  string reason = 5;
+  string realm = 6;
+  map<string, string> product_status = 8;
+}
