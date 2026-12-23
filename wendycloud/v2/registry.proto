@@ -350,6 +350,13 @@ service ArtifactRegistryService {
   // With scope unset it lists every wrap the caller holds, paged, optionally
   // narrowed to one app: what a session passes on when it approves another
   // session, or when its member unlocks a whole app for someone (WDY-4375).
+  // With lte_recovery_device set, reads only that device's retained recovery
+  // version. Require `device:lte-credential-read` on that device and a live
+  // approved own wrap for the requested recipient_key_id. Return that one
+  // wrap and SignedSecretVersion, or an empty response when the scope no
+  // longer matches or the caller lacks access. This lookup survives ordinary
+  // secret and app deletion. Retained copies stay out of ordinary reads,
+  // listings, assignments and wrap grants.
   rpc GetMyWraps(GetMyWrapsRequest) returns (GetMyWrapsResponse);
   // What the registry stores for one organization (apps and deployments spec
   // 6.8, G7): each release's artifact with its size, who published it and
@@ -401,7 +408,8 @@ service ArtifactRegistryService {
   // returns a value in clear. The sealed value goes back only with the
   // caller's own wraps (GetMyWraps), inside the setter's signed SetSecret
   // request (SignedSecretVersion), so a key holder can wrap onward and Cloud
-  // cannot plant a value of its own.
+  // cannot plant a value of its own. DeviceSecretService writes to the same
+  // store and uses the same readback, with the device's signed request.
   //
   // The console calls these same RPCs with its browser operator key (an
   // ordinary RECIPIENT_KIND_USER key); nothing about secrets is CLI-only.
@@ -813,6 +821,10 @@ message GetMyWrapsRequest {
   int32 page_size = 5;
   // next_page_token of the previous page; empty = the first page.
   string page_token = 6;
+  // Recovery only: the device SPIFFE URI from GetLteModem. Requires a
+  // recipient_key_id and the exact recovery_secret scope (including key_id)
+  // returned by that RPC. Uses the caller's verified organization.
+  string lte_recovery_device = 7;
 }
 
 // Why the calling session holds no wrap for one item (WDY-4375), so the
@@ -844,12 +856,14 @@ message MissingAccess {
 message GetMyWrapsResponse {
   repeated KeyWrap wraps = 1;
   repeated SealedContentKey sealed_content_keys = 2;
-  // Secret scope only: the setter's signed SetSecret request for that
+  // Secret scope only: the setter's signed request for that
   // version, returned with the caller's wraps so it can wrap the secret key
   // onward (another operator key, a device) and copy the sealed value into
   // DeviceAssignment.secrets unchanged. The value exists only inside the
   // signed request, never as a bare SealedSecret. Empty when the caller holds
-  // no wrap at that scope.
+  // no wrap at that scope. Device-written LTE versions, including retained
+  // versions, require `device:lte-credential-read` on the writing device and
+  // a live approved own wrap, in both scoped reads and listings.
   repeated SignedSecretVersion secret_versions = 3;
   // Set only when scope and recipient_key_id are set, that key holds no wrap
   // at the scope, and the caller may read the item (the gate of AddWraps'
@@ -864,9 +878,8 @@ message GetMyWrapsResponse {
 // signed key registration: Cloud is an untrusted courier and can withhold a
 // version, never plant one. HPKE base mode does not authenticate who made a
 // wrap, so the client trusts a secret version only through this signature.
-// Before it wraps the key onward or copies the value into a
-// DeviceAssignment, the client checks, refusing the version at the first
-// failure:
+// For an operator-written version, before it wraps the key onward or copies
+// the value into a DeviceAssignment, the client checks:
 // - The JWS over set_request verifies with its `x5c` leaf (`kid` is refused),
 //   payload_type is "wendycloud.v2.SetSecretRequest", the JWS operation is
 //   "wendycloud.v2.ArtifactRegistryService/SetSecret", aud is the broker
@@ -894,12 +907,38 @@ message GetMyWrapsResponse {
 // The setter need not still be a member (WDY-4375 round 2): a secret outlives
 // its setter's membership and is never retyped for it. The chain check at the
 // signed iat is the whole check on the signer.
-// Vectors: conformance/postbox-entry, secret_readback_vectors.
+// For a version written by a device:
+// - Verify SetDeviceSecretRequest and operation
+//   "wendycloud.v2.DeviceSecretService/SetSecret" with the device-signer
+//   profile (conformance/reqsig): x5c, pinned device chain at iat, algorithm
+//   fixed by the issuing CA, configured broker audience and body hash. The
+//   leaf's tenant and SPIFFE URI must equal target.organization_id and
+//   target.device and the JWS target. A recovery client also checks the
+//   device against the device it is recovering for.
+// - Verify writer_authorization as an operator request against its own chain
+//   and the pinned root at its iat. For LTE use the SetLteIntent operation,
+//   LteModemIntent payload type and its exact LTE intent resource, with the
+//   configured broker audience. Its tenant, device, intent_id, revision and
+//   secret_write app and name must equal the device request's target. Refuse
+//   missing proof, an unsupported operation or a mismatched scope.
+// - Match value.app_id and value.name to the target, and check the requested
+//   scope, wrapped key and ciphertext as above. Refuse any custodian wrap.
+//   Only use the wrap returned for the caller's own approved key. The signed
+//   device payload includes wraps to the originally approved recipients;
+//   an embedded wrap is not a read grant.
+// Historical verification uses the two signing times. Current grants and
+// recipient permissions are checked by Cloud when writing and reading,
+// respectively. A removed grant remains evidence for its accepted versions.
+// Operator vectors: conformance/postbox-entry, secret_readback_vectors.
 message SignedSecretVersion {
   SignedRequest set_request = 1;  // verbatim as Cloud received it
   // Intermediates from the signing leaf up to and including the tenant CA,
   // DER. The leaf itself is the `x5c` in set_request.
   repeated bytes chain_der = 2;
+  // Required for a DeviceSecretService/SetSecret version. The operator's
+  // original signed grant, even after it is superseded or revoked.
+  SignedRequest writer_authorization = 3;
+  repeated bytes writer_authorization_chain_der = 4;
 }
 
 // ==================== App secrets ====================
@@ -912,6 +951,73 @@ message SetSecretRequest {
 
 message SetSecretResponse {
   SecretInfo secret = 1;
+}
+
+// Device mTLS. These methods grant access only to the named app secret.
+service DeviceSecretService {
+  // The current version of this name, for sealing the next version. Cloud
+  // checks the same current grant and peer as SetSecret. No values or wraps.
+  rpc GetWriteState(DeviceSecretWriteTarget) returns (GetWriteStateResponse);
+
+  // Cloud locks and checks the current operator-authorized write grant and
+  // device/app association in the same transaction that stores the ordinary
+  // app secret version, wraps, and any retained recovery copy. Revoked or
+  // unknown grants and mismatched devices, tenants, apps or names are
+  // PERMISSION_DENIED.
+  // An old revision of the current grant, a changed recipient set, or a stale
+  // version is ABORTED. Retry after applying the current setup or reading the
+  // version, as appropriate. The grant confers no release, deployment,
+  // key-directory or other secret permissions.
+  // On first commit value.version is current + 1. With the grant still
+  // current, byte-identical payload at its already committed version returns
+  // the original result, even if a newer version was committed. This check
+  // follows authentication and the current grant check, before checking new
+  // wrap eligibility and the next version. A different payload at that version
+  // is ABORTED. Never recreate wraps or move the recovery pointer on a retry.
+  // The device persists the sealed payload until acknowledged and signs it
+  // afresh with its mTLS leaf for each attempt. A change of grant revision or
+  // version needs a newly sealed payload from the latest locally confirmed
+  // value. An old queued value must never overwrite a newer local confirmation.
+  // JWS operation "wendycloud.v2.DeviceSecretService/SetSecret"; the existing
+  // device-signer profile fixes target.resource to the device SPIFFE URI and
+  // aud to the configured broker audience. The signed payload binds the other
+  // target fields, the value and the wraps.
+  // Signed; payload_type "wendycloud.v2.SetDeviceSecretRequest".
+  rpc SetSecret(SignedRequest) returns (SetSecretResponse) {
+    option (wendy.device_signed_request) = true;
+  }
+}
+
+message DeviceSecretWriteTarget {
+  string organization_id = 1;  // canonical lower-case UUID
+  string device = 2;  // SPIFFE URI of the mTLS peer
+  string app_id = 3;  // exact app ID text
+  string name = 4;  // follows the app-secret name rule
+  string grant_id = 5;  // for LTE, the signed intent_id
+  int32 grant_revision = 6;  // for LTE, the signed intent revision
+}
+
+message GetWriteStateResponse {
+  int32 current_version = 1;  // 0 before the name has a version
+}
+
+message SetDeviceSecretRequest {
+  DeviceSecretWriteTarget target = 1;
+  // app_id and name match target. Uses the ordinary secret seal and limits.
+  SealedSecret value = 2;
+  // Exactly one USER wrap per current approved recipient in the operator's
+  // signed grant. The tuple (recipient, recipient_key_id) and scope/key_id
+  // must match that grant and value. The device verifies the signed grant
+  // before making any wrap. Cloud checks that the sessions still qualify on
+  // commit. A wrap set that differs from the signed grant, or any device or
+  // custodian wrap, is INVALID_ARGUMENT.
+  repeated KeyWrap wraps = 3;
+}
+
+// The scope of a device's write authority in its operator-signed setup.
+message DeviceSecretWriteGrant {
+  string app_id = 1;
+  string name = 2;
 }
 
 message RemoveSecretRequest {
@@ -944,9 +1050,9 @@ message SecretInfo {
   string name = 2;
   int32 version = 3;
   string secret_key_id = 4;
-  // The verified signer's SPIFFE URI on the SetSecret that made this version.
+  // The verified setter's SPIFFE URI.
   string set_by = 5;
-  // Empty once that user is deleted.
+  // Empty for a device setter or once the user is deleted.
   string set_by_user_id = 6;
   google.protobuf.Timestamp set_at = 7;
 }

@@ -4,6 +4,7 @@ package wendycloud.v2;
 
 import "google/protobuf/timestamp.proto";
 import "wendy/options.proto";
+import "wendycloud/v2/deployments.proto";
 import "wendycloud/v2/registry.proto";
 import "wendycloud/v2/signed_request.proto";
 
@@ -13,30 +14,26 @@ import "wendycloud/v2/signed_request.proto";
 // the modem's factory password (LteModemIntent). Nobody enters a serial, MAC,
 // address or modem choice, and nothing here is a deployment. On the device
 // the LTE service (an app) finds the modem, learns its identity, rotates the
-// password and reports. The agent seals the last confirmed rotated password
-// to the intent's readers, who open it with their own wrap.
+// password and reports. The operator sets the factory password and selects
+// its version through the ordinary app-secret and device assignment paths.
+// The device stores confirmed rotated passwords through DeviceSecretService.
 //
 // Invariants:
-// - Wendy never decrypts. The factory password is sealed to the device's
-//   registered key, a rotated password to the intent's readers, both with
-//   the registry's wrap format (KeyWrap, scope kinds 5 and 4). No CUSTODIAN
-//   wrap and no Cloud key exists at either scope. Byte layouts and vectors:
-//   conformance/lte.
-// - The factory password stays on the device. It is never in a report, so
-//   no reader receives it from Wendy; the operator who entered it knows it.
+// - Wendy never decrypts. The factory password reaches the device in its
+//   signed assignment, and the rotated password is sealed to the intent's
+//   approved readers, both at ordinary registry secret scope. Neither
+//   password travels on the LTE intent, report or readback.
 // - Modem inventory (sem 2026-12-21) is signed by the device in clear
 //   (LteModemReport.inventory) and visible to device viewers (`device:read`,
 //   GetLteModem). Passwords stay sealed.
 // - A reader needs the permission AND a wrap: `device:lte-credential-read`
 //   on the device (Cloud's gate) and a wrap the device made to one of its
 //   approved sessions (the cryptography). Neither alone reads anything.
-// - A device writes only its own current binding: the machine permission
-//   `device:lte-report` (DeviceLteService.ReportLteModem).
-// - This is separate from app secrets (ArtifactRegistryService.SetSecret,
-//   DeviceAssignment.secrets): no SealedSecret, no secret scope, no
-//   /run/secrets file, no deployment configuration. Passwords reach the LTE
-//   service only through the agent's private handoff
-//   (wendy/agent/apps/v1/lte_modem.proto).
+// - A device reports only for its own current binding (`device:lte-report`)
+//   and writes only the app and secret name authorized by that binding.
+// - Rotation is local and durable, including current and pending passwords
+//   and every completed rotation ID of the learned modem. Publication does
+//   not advance rotation or change which modem may receive a managed password.
 //
 // Permissions (sem 2026-12-21): `device:lte-manage` (set, change and remove
 // the intent) and `device:lte-credential-read` (read reports) are
@@ -71,10 +68,12 @@ service LteModemService {
   // explicit replacement. Postbox-relayed verbatim to the device, `x5c` only.
   // Gate: `device:lte-manage` on the device.
   // Cloud refuses, INVALID_ARGUMENT unless named: a device of another tenant
-  // or not found (NOT_FOUND); factory_password unset on revision 1;
-  // factory_password and factory_wrap not both set or both unset; a
-  // factory_wrap not to the device's live encryption key at scope kind 5
-  // (FAILED_PRECONDITION; also no live key); replace_modem on revision 1;
+  // or not found (NOT_FOUND); factory_secret unset on revision 1; either
+  // legacy factory field present; secret_write unset; a factory selection
+  // outside the operator's per-device assignment for this app
+  // (FAILED_PRECONDITION); changing secret_write in a revision or reserving
+  // a name already in use for a new binding (FAILED_PRECONDITION);
+  // replace_modem on revision 1;
   // readers outside 1..32, a reader principal that is not an operator
   // SPIFFE URI of the device's tenant (LteReader.principal), not a live
   // approved session (RecipientKey.approval) of a member who
@@ -92,7 +91,8 @@ service LteModemService {
   // showed its operator in the review, from GetRecipientKeys, after
   // verifying each (RecipientKey). It never lists a custodian.
   // Cloud holds the entry until the device's pull lists this method in
-  // PullChangesRequest.accepted_operations.
+  // PullChangesRequest.accepted_operations and lists
+  // "wendycloud.v2.LteModemIntent.secret_write" in accepted_fields.
   // JWS operation "wendycloud.v2.LteModemService/SetLteIntent", target.resource
   // "org/<organization_id>/device/<device_uuid>/lte/<intent_id>" from the
   // payload (lower-case UUIDs; device_uuid from `device`). Cloud refuses
@@ -104,11 +104,17 @@ service LteModemService {
     option (wendy.signed_request) = true;
   }
   // Ends the binding. At accept, before the device hears of it, Cloud
-  // refuses every later report for intent_id, queued offline ones included.
-  // It keeps the last sealed password it received (GetLteModem, report or
-  // recovery_report) as the only copy for authorized recovery, also after a
-  // later binding of the device starts. Postbox-relayed verbatim to the
-  // device, `x5c` only; held until the pull lists this method.
+  // revokes the write grant and refuses every later write and report for
+  // intent_id, including queued offline writes and retries of accepted writes.
+  // Cloud retains one recovery copy per device: the last committed signed
+  // version, its signer proof and its matching approved wraps. This copy
+  // survives binding removal, a later binding and ordinary secret or app
+  // deletion. Ordinary deletion still removes the ordinary versions and
+  // wraps. Explicit wrap removal and recipient revocation still apply to
+  // retained access. The next accepted device write replaces the recovery
+  // copy atomically with its version and wraps. Status and failed writes
+  // leave the copy in place. Postbox-relayed verbatim, `x5c` only; held until
+  // the pull lists this method.
   // Gate: `device:lte-manage` on the device. NOT_FOUND unless intent_id is
   // the device's current binding.
   // JWS operation "wendycloud.v2.LteModemService/RemoveLteIntent", target.resource
@@ -127,14 +133,13 @@ service LteModemService {
   // alike. state, inventory, modem_state and observed_at are returned under
   // the gate: everyone who can see the device sees setup failures and when
   // the device last reported (sem 2026-12-21). The other
-  // binding fields (intent_id, revision, reader_key_ids, removed_at,
+  // binding fields (intent_id, revision, reader_key_ids, secret_write, removed_at,
   // revoked_reader_key_ids) need `device:lte-manage` or
-  // `device:lte-credential-read`. The report is returned only when the caller holds
-  // `device:lte-credential-read` on the device AND recipient_key_id is a
-  // live approved session of the caller (RecipientKey.approval; revoked or
-  // waiting keys never qualify) to which the report carries a wrap.
-  // Otherwise report is unset; the binding fields are still returned.
-  // recovery_report follows the same rule, with its own wraps.
+  // `device:lte-credential-read`. Device viewers receive the signed report
+  // and its chain. Recovery needs `device:lte-credential-read` on the device
+  // AND a live, approved own wrap at the retained secret scope; the client
+  // opens it through GetMyWraps with lte_recovery_device and recovery_secret
+  // under the same gate.
   rpc GetLteModem(GetLteModemRequest) returns (GetLteModemResponse);
 }
 
@@ -152,18 +157,13 @@ service DeviceLteService {
   // FAILED_PRECONDITION (stale): sequence not above the last accepted one
   // for intent_id. The same sequence with byte-identical payload is
   // accepted again without effect (a retried upload).
-  // INVALID_ARGUMENT: credential set without exactly one wrap per reader of
-  // the current revision, each to that reader at scope kind 4 with key_id =
-  // credential.key_id; wraps without a credential; an inventory field over
-  // 128 bytes; no credential when an
-  // earlier accepted report of this binding carried one (a status-only
-  // report never displaces the last confirmed password); state UNSPECIFIED.
-  // Cloud keeps, per device, the last accepted report and, while that one
-  // carries no credential, the last accepted report that does (of an
-  // earlier, removed binding: within a binding, once one is confirmed every
-  // later report carries it). Nothing older: a report with a credential
-  // replaces both. So the last sealed password received stays recoverable
-  // (sem 2026-12-21), and no historical copies are kept.
+  // INVALID_ARGUMENT: either legacy credential field present; an inventory
+  // field over 128 bytes; state UNSPECIFIED; rotated_secret whose scope and
+  // key ID do not match a committed device write of this binding; a
+  // credential_modem_generation outside 1..modem_generation with a scope,
+  // or nonzero without one. The last report and recovery scope are tracked
+  // independently. A later report without a reference never discards a
+  // committed password.
   // payload_type "wendycloud.v2.LteModemReport".
   rpc ReportLteModem(SignedRequest) returns (ReportLteModemResponse) {
     option (wendy.device_signed_request) = true;
@@ -178,25 +178,29 @@ service DeviceLteService {
 // - Another intent_id is current (REJECTED_TARGET).
 // - For the current intent_id, revision is above the applied one
 //   (REJECTED_STALE; equal is a duplicate, consumed without effect).
-// - If factory_password is set, factory_wrap opens with the device's key
-//   and factory_password under it, to 1..256 bytes of UTF-8 without NUL. If
-//   unset, the device already holds a factory password of this binding
-//   (it applied an earlier revision that carried one). Else
-//   REJECTED_UNWRAP: nothing applies, and the recovery is a new revision of
-//   the same binding that carries the factory password (a revision 1 that
-//   expired or did not open leaves the device without one).
+// - The binding is available only in the calling container whose verified
+//   assignment supplies the selected factory secret for this app and device.
+//   A revision with factory_secret unset retains the last applied selection;
+//   a device without one waits for a revision carrying the selection.
 // - readers: 1..32, each principal an operator SPIFFE URI of the device's
 //   own tenant (LteReader.principal), public_key of 1216 bytes with
 //   SHA-256 = recipient_key_id, no recipient_key_id twice (REJECTED_UNWRAP).
 // - No current binding (none yet applied, e.g. revision 1 expired): any
 //   revision of an intent_id never removed here may start it, if it
-//   carries the factory password.
-// Applying, as one durable step: replace the readers; replace the factory
-// password if set; with replace_modem, the explicit replacement
+//   carries the factory selection.
+// Applying, as one durable step: replace the readers and factory selection
+// if set; with replace_modem, the explicit replacement
 // (LteModemIntent.replace_modem). The learned modem, rotated and pending
 // passwords and the report sequence stay otherwise. A queued report sealed
 // to the previous revision is discarded and the agent reports again at this
 // revision.
+// When the signed reader set changes, durably queue the latest confirmed
+// password for publication at the new revision, even if its old write was
+// acknowledged. Use a fresh ordinary secret version and key for exactly the
+// new approved readers. Publication leaves the password's confirming modem
+// generation and rotation state as they were. A stale acknowledgment cannot
+// clear the new work. With no confirmed password, wait for a confirmation.
+// Cloud keeps the previous recovery copy until the replacement write commits.
 message LteModemIntent {
   string organization_id = 1;
   // The target device's SPIFFE URI.
@@ -206,14 +210,9 @@ message LteModemIntent {
   string intent_id = 3;
   // From 1.
   int32 revision = 4;
-  // The factory password, sealed under a fresh key (conformance/lte,
-  // factory seal). Required on revision 1; unset on a later revision keeps
-  // the configured one, so changing readers needs no password. A client sets
-  // it again when the device refused a revision with REJECTED_UNWRAP.
+  // Legacy factory field. Unset for ordinary app-secret setup.
   LteSealedPassword factory_password = 5;
-  // With factory_password: recipient_kind DEVICE, recipient = `device`,
-  // scope lte_factory = "<device_uuid>/<intent_id>/<revision>", key_id =
-  // factory_password.key_id.
+  // Legacy factory wrap. Unset for ordinary app-secret setup.
   KeyWrap factory_wrap = 6;
   // Who the device seals rotated passwords to. Signed here, so Cloud cannot
   // add a reader. Every revision lists the full set.
@@ -229,6 +228,18 @@ message LteModemIntent {
   // to factory. The old modem, no longer learned, gets only the factory
   // password.
   bool replace_modem = 9;
+  // The active operator-signed assignment to this device supplies this exact
+  // factory secret version of secret_write.app_id, as a file in /run/secrets.
+  // Required to start the binding. Omitted on a revision to retain the factory
+  // selection. The legacy factory_password and factory_wrap must be absent.
+  SecretRef factory_secret = 10;
+  // The sole app and secret name this intent authorizes the target device to
+  // write through DeviceSecretService. Uses this intent's readers as the
+  // approved recipient set, and intent_id and revision as the grant identity.
+  // App ID is exact text. Choose an unused valid app-secret name in that app,
+  // distinct from the factory secret. Reserve it for this device binding and
+  // keep app/name fixed across revisions.
+  DeviceSecretWriteGrant secret_write = 11;
 }
 
 // One approved operator session (RecipientKey) the device wraps to.
@@ -241,7 +252,7 @@ message LteReader {
   bytes public_key = 3;         // KEM_SUITE_MLKEM768_X25519
 }
 
-// AES-256-GCM under a fresh 32-byte key. AAD: conformance/lte.
+// Legacy sealed password format (conformance/lte).
 message LteSealedPassword {
   string key_id = 1;  // SHA-256 (hex) of the key
   bytes nonce = 2;    // 12 bytes
@@ -272,12 +283,10 @@ message RemoveLteIntentResponse {
 }
 
 // What the device knows now. The status (state, modem_generation) is about
-// the modem attached now; the credential is the last rotated password a
-// modem confirmed, labeled with that modem's generation, and may be about an
-// earlier modem.
+// the modem attached now. A rotated_secret can refer to an earlier modem
+// generation.
 //
-// The learned modem's inventory travels signed in clear (inventory); the
-// password only sealed (credential).
+// The learned modem's inventory travels signed in clear (inventory).
 message LteModemReport {
   string organization_id = 1;
   // The device's SPIFFE URI; must equal the signing leaf's.
@@ -294,18 +303,12 @@ message LteModemReport {
   // each replacement (explicit at apply, automatic at learning). 0 while no
   // modem was ever learned.
   uint32 modem_generation = 7;
-  // The last rotated password a modem confirmed, sealed under a fresh key
-  // per report (conformance/lte, credential seal). Never the factory
-  // password. The agent keeps it through replacements, factory resets and
-  // mismatches until a newer one is confirmed or the binding is removed, so
-  // every report carries it once one exists. Unset while none was ever
-  // confirmed in this binding.
+  // Legacy credential field. Unset on accepted reports.
   LteSealedPassword credential = 8;
-  // With credential, one per reader of intent_revision: recipient_kind
-  // USER, scope lte_credential = "<device_uuid>/<intent_id>/<sequence>",
-  // key_id = credential.key_id. Empty without credential.
+  // Legacy credential wraps. Empty on accepted reports.
   repeated KeyWrap credential_wraps = 9;
-  // The generation of the modem that confirmed `credential`. 0 without one.
+  // The generation of the modem that confirmed rotated_secret, which may
+  // differ from modem_generation. 0 without rotated_secret.
   uint32 credential_modem_generation = 10;
   // Device clock when the report was made. Display only.
   google.protobuf.Timestamp observed_at = 11;
@@ -314,6 +317,11 @@ message LteModemReport {
   // a modem is learned in modem_generation; never about a modem that is not
   // the bound one (MISMATCH reports the learned modem's).
   LteModemInventory inventory = 12;
+  // The last reported confirmed password's committed app-secret scope
+  // (secret_version and key_id). Retain the reference through replacement,
+  // a reset or a mismatch until a newer confirmed password is published.
+  // Set credential_modem_generation to the generation that confirmed it.
+  WrapScope rotated_secret = 13;
 }
 
 // What the LTE service read from the modem. Each field at most 128 bytes of
@@ -334,12 +342,12 @@ enum LteModemState {
   // The learned modem accepts the factory password (new, or reset to
   // factory); rotation is still to come.
   LTE_MODEM_STATE_FACTORY = 2;
-  // The learned modem accepts the confirmed rotated password, and
-  // credential_modem_generation equals modem_generation.
+  // The learned modem accepts the confirmed rotated password. If a scope for
+  // that password has been published, its generation equals modem_generation.
   LTE_MODEM_STATE_ROTATED = 3;
   // A modem was learned by replacement (modem_generation above 1, explicit
   // or automatic) and accepts the factory password; rotation is still to
-  // come. Any credential is the previous modem's.
+  // come. Any rotated_secret is the previous modem's.
   LTE_MODEM_STATE_REPLACED = 4;
   // A modem other than the learned one is attached and not taken as the
   // bound modem: it refused the factory password, or the LTE service did
@@ -361,27 +369,20 @@ message ReportLteModemResponse {}
 message GetLteModemRequest {
   string organization_id = 1;
   string device = 2;  // SPIFFE URI
-  // The calling session's key. Empty: binding fields only.
+  // The calling session's key for recovery_secret. Empty omits that field.
   string recipient_key_id = 3;
 }
 
-// The report comes back verbatim, every reader's wrap included (the device
-// signed them all; Cloud cannot strip one), but only to a live approved
-// session that is one of its readers (GetLteModem). The other wraps are
-// sealed to other keys and open nothing for it. A wrap in a stored report
-// outlives a later revocation of its key; the read gate is what keeps that
-// key out, and revoked_reader_key_ids shows that the binding needs a new
-// revision without it.
-//
-// The client checks the report, refusing at the first failure: the JWS
-// over the payload with its `x5c` device leaf, through chain_der to its own
+// The client checks the password-free report: the JWS over the payload
+// with its `x5c` device leaf, through chain_der to its own
 // pinned platform root at the signed iat (algorithm by issuing CA, as the
 // conformance/reqsig device-signer profile); operation
-// "wendycloud.v2.DeviceLteService/ReportLteModem"; payload_type; the leaf
+// "wendycloud.v2.DeviceLteService/ReportLteModem"; payload_type
+// "wendycloud.v2.LteModemReport"; the leaf
 // identity equals the requested device and LteModemReport.device, its
-// tenant organization_id; then its wrap and the credential open
-// (conformance/lte). Monotonicity: per (device, intent_id) it keeps the
-// highest sequence accepted and refuses a lower one (a replayed older
+// tenant organization_id, JWS target and configured broker audience.
+// Monotonicity: per (device, intent_id) it keeps the highest sequence
+// accepted and refuses a lower one (a replayed older
 // report); an equal sequence must be the same payload.
 message GetLteModemResponse {
   LteBindingState state = 1;
@@ -397,37 +398,37 @@ message GetLteModemResponse {
   // of an earlier intent_id than the current binding, until the current one
   // reports.
   SignedRequest report = 6;
-  // Intermediates from the signing leaves of report and recovery_report up
-  // to and including the tenant CA, DER.
+  // Intermediates from the report's signing leaf up to and including the
+  // tenant CA, DER.
   repeated bytes chain_der = 7;
   // Readers of the current revision whose key is no longer a live approved
-  // session (revoked, or the member left or lost the permission). The device
-  // keeps sealing to them until a new revision drops them; Cloud still
-  // accepts those reports (refusing would stop recovery) and never serves
-  // them to such a key. A client that sees any offers the new revision.
+  // session (revoked, or the member left or lost the permission). A client
+  // that sees any offers a new revision with eligible readers. Status reports
+  // continue while a pending secret write waits for the new reader set.
   repeated string revoked_reader_key_ids = 8;
   // The inventory of the last accepted report, as Cloud verified it at
-  // accept (device signature). Unset: no report, or the report has none. A
-  // caller that also gets `report` checks it equals the signed one; a
-  // device viewer without the report sees Cloud's copy, because the signed
-  // report also carries the readers' wraps (above).
+  // accept (device signature). Unset: no report, or the report has none. The
+  // client checks it against the signed report.
   LteModemInventory inventory = 9;
   // The modem_generation of that report, which tells modems apart.
   uint32 inventory_modem_generation = 10;
-  // Set only while `report` carries no credential: the last accepted report
-  // that does, of an earlier, removed binding (the last sealed password
-  // received, kept for authorized recovery). Served under the same rule as
-  // `report`: a live approved session of the caller with a wrap in it.
-  // Checked as `report`, against its own intent_id.
+  // Legacy recovery report. Ordinary app-secret recovery uses recovery_secret.
   SignedRequest recovery_report = 11;
   // Projected by Cloud from the last accepted report, after verifying its
   // device signature at accept, only when that report is of the current
-  // binding (also before any credential exists). Only these two fields are
-  // projected: never the raw report, a credential, a wrap, a key id or any
-  // other field. Unset: no current binding, or it has not reported yet.
+  // binding (also before any rotated_secret exists). Unset: no current
+  // binding, or it has not reported yet.
   LteModemState modem_state = 12;
   // That report's observed_at (the device clock when it was made).
   google.protobuf.Timestamp observed_at = 13;
+  // The last committed ordinary app-secret scope retained for recovery, even
+  // if the device lost connectivity before sending the corresponding report.
+  // Returned only under the recovery read permission and live own-wrap gate.
+  WrapScope recovery_secret = 14;
+  // The accepted app and secret name of the current binding. The signing
+  // client copies both into every revision. Unset without a current grant
+  // or the permission required for reader_key_ids.
+  DeviceSecretWriteGrant secret_write = 15;
 }
 
 enum LteBindingState {

@@ -20,6 +20,16 @@ so a factory seal never opens as a credential seal
 
 ## Files
 
+`writeback-vectors-v1.json` models the ordinary app-secret recovery path.
+Each event script starts with a fresh device. `scope` and `password` are
+synthetic labels for a version/key pair and a confirmed value. `ordinary`
+and `recover` return the label only for a matching eligible wrap. The scripts
+cover secret and app deletion after binding removal, denied reads and writes,
+and re-publication after a reader change even when the previous write was
+acknowledged. The previous recovery version stays readable to its eligible
+holders until a replacement commits. `queued` shows the grant revision,
+confirmed value and recipient set that the device will publish.
+
 `lte-vectors-v1.json`: `{version, contract, generation, material,
 factory_vectors[], credential_vectors[], cloud_report_vectors[],
 device_intent_vectors[], resource_vectors[], rotation_vectors[],
@@ -128,4 +138,4 @@ the vectors only. HPKE encapsulation is randomized, so the generator keeps
 the committed wraps while their inputs are unchanged and a rerun is
 byte-identical. `go run conformance/lte/verify.go conformance` opens every
 crypto vector and runs the rule vectors against a reference implementation
-of the rules in the two protos.
+of the LTE and registry rules.

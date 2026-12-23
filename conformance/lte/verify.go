@@ -1,6 +1,6 @@
 //go:build ignore
 
-// Checks conformance/lte/lte-vectors-v1.json (WDY-4690): every crypto vector
+// Checks the LTE conformance vectors (WDY-4690): every crypto vector
 // opens or fails as labeled, and a reference implementation of the rules in
 // wendycloud/v2/lte.proto and wendy/agent/apps/v1/lte_modem.proto produces
 // every expected outcome. Go standard library only (Go 1.27+).
@@ -96,11 +96,99 @@ func main() {
 		check(reflect.DeepEqual(got, want), "%s: attempts %v, want %v", v["name"], got, want)
 		n++
 	}
+	var writeback []map[string]any
+	raw = must(os.ReadFile(filepath.Join(os.Args[1], "lte", "writeback-vectors-v1.json")))
+	if err := json.Unmarshal(raw, &writeback); err != nil {
+		panic(err)
+	}
+	for _, vec := range writeback {
+		n += secretWriteback(vec)
+	}
 	if failures > 0 {
 		fmt.Printf("%d failures\n", failures)
 		os.Exit(1)
 	}
 	fmt.Printf("ok: crypto vectors and %d rule steps\n", n)
+}
+
+func secretWriteback(vec map[string]any) int {
+	type version struct {
+		password string
+		readers  []string
+	}
+	var active bool
+	var revision, queued int
+	var confirmed, recoveryScope string
+	var readers []string
+	var retained version
+	ordinary := map[string]version{}
+	revoked := map[string]bool{}
+	removed := map[[2]string]bool{}
+	steps := vec["steps"].([]any)
+	for i, raw := range steps {
+		s := raw.(map[string]any)
+		op, scope, key := str(s["op"]), str(s["scope"]), str(s["key"])
+		got := "ok"
+		switch op {
+		case "intent":
+			next := strings.Fields(str(s["readers"]))
+			slices.Sort(next)
+			active, revision = true, num(s["revision"])
+			if confirmed != "" && (queued != 0 || !slices.Equal(readers, next)) {
+				queued = revision
+			}
+			readers = next
+		case "confirm":
+			confirmed, queued = str(s["password"]), revision
+		case "queued":
+			got = ""
+			if queued != 0 {
+				got = fmt.Sprintf("%d %s %s", queued, confirmed, strings.Join(readers, " "))
+			}
+		case "write":
+			wraps := strings.Fields(str(s["wraps"]))
+			slices.Sort(wraps)
+			switch {
+			case !active:
+				got = "denied"
+			case revision != num(s["revision"]):
+				got = "aborted"
+			case !slices.Equal(wraps, readers):
+				got = "invalid"
+			default:
+				retained = version{str(s["password"]), wraps}
+				ordinary[scope], recoveryScope = retained, scope
+			}
+		case "ack":
+			if queued == num(s["revision"]) {
+				queued = 0
+			}
+		case "remove":
+			active, queued, confirmed = false, 0, ""
+		case "delete_secret", "delete_app":
+			clear(ordinary) // each fixture has one app and secret name
+		case "revoke_key":
+			revoked[key] = true
+		case "remove_wrap":
+			removed[[2]string{scope, key}] = true
+		case "ordinary", "recover":
+			got = ""
+			v := ordinary[scope]
+			if op == "recover" {
+				v = version{}
+				if scope == recoveryScope {
+					v = retained
+				}
+			}
+			if s["deny_read"] != true && !revoked[key] && !removed[[2]string{scope, key}] && slices.Contains(v.readers, key) {
+				got = v.password
+			}
+		default:
+			panic("unknown writeback vector operation: " + op)
+		}
+		check(got == s["expect"], "writeback %s step %d (%s): %q, want %q", vec["name"], i, op, got, s["expect"])
+	}
+	return len(steps)
 }
 
 // ---------- crypto ----------
