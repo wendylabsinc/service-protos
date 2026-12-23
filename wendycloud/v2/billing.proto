@@ -6,10 +6,10 @@ import "google/protobuf/timestamp.proto";
 
 // Cloud owns BillingService. Its definitions are shared with its clients.
 //
-// Reads only (WDY-3569). Nothing is billed yet: the plan names are mock tiers, no field states an
-// included quantity, a seat count or a limit, and there are no invoices. Two subscriptions, Cloud
-// and BI, kept separate. The manage call (a Stripe-hosted portal session, billing:manage) arrives
-// with WDY-2521; enabling and disabling BI with WDY-3570.
+// Read-only (WDY-3569). Cloud and BI have separate subscriptions. The plan names
+// are mock tiers with no included quantities. Wendy staff set tenant limits and
+// feature switches independently of these plans (WDY-4587). The Stripe-hosted
+// portal session (billing:manage) arrives with WDY-2521, BI controls with WDY-3570.
 service BillingService {
   // billing:read.
   rpc GetBilling(GetBillingRequest) returns (Billing);
@@ -24,6 +24,17 @@ message GetBillingRequest {
 message Billing {
   Subscription cloud = 1;
   Subscription bi = 2;
+  // Absent if the server does not report feature state.
+  TenantSwitches switches = 3;
+}
+
+// Mirrors wendyauth.v1.TenantSwitches. Within a reported snapshot, unset means enabled.
+// False blocks new use. Existing sessions expire normally and stored data is retained.
+message TenantSwitches {
+  optional bool private_app_registry = 1; // Wendy-hosted uploads only, pulls stay available
+  optional bool wendy_tunnel = 2; // new sessions, including Lite, Cloud and STUN/TURN
+  optional bool wendy_net = 3; // mesh roster access
+  optional bool wendy_data = 4; // telemetry and episode ingestion
 }
 
 message Subscription {
@@ -34,7 +45,8 @@ message Subscription {
   google.protobuf.Timestamp renews_at = 3;
   // Unset until a billing period exists.
   optional BillingInterval billed = 4;
-  // Counts as of now, with no limit attached. Empty when cloud cannot count the product's usage.
+  // Usage as of now, each with its limit when one is set. Empty when cloud cannot count the
+  // product's usage.
   repeated Usage usage = 5;
 }
 
@@ -57,15 +69,30 @@ enum BillingInterval {
 
 message Usage {
   UsageMetric metric = 1;
+  // Retained for older clients. Equals used for counts and zero for registry bytes.
   uint32 count = 2;
+  // Set for every metric. For legacy responses with only count, read count instead.
+  uint64 used = 3;
+  // In the same unit as used. Unset means unlimited. Zero permits no additions.
+  optional uint64 limit = 4;
 }
 
 enum UsageMetric {
   USAGE_METRIC_UNSPECIFIED = 0;
-  // Compute devices in the organization.
+  // Compute devices in the organization: every enrolled device, online or not.
   USAGE_METRIC_DEVICES = 1;
-  // Organization memberships.
+  // Organization memberships. Superseded by USAGE_METRIC_USERS, which carries the users limit.
   USAGE_METRIC_MEMBERS = 2;
+  // Active human members plus pending invitations, as wendy-auth counts them (Owner and external
+  // members count, suspended do not). Service accounts are not users.
+  USAGE_METRIC_USERS = 3;
+  // Active tenant service accounts, excluding Wendy-native product accounts.
+  USAGE_METRIC_SERVICE_ACCOUNTS = 4;
+  // Sites in the organization.
+  USAGE_METRIC_SITES = 5;
+  // Encrypted bytes of retained releases, counted once per distinct blob across the tenant.
+  // At capacity uploads are blocked and pulls remain available.
+  USAGE_METRIC_REGISTRY_STORAGE_BYTES = 6;
 }
 
 message ListInvoicesRequest {

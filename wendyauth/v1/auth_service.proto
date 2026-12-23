@@ -33,6 +33,13 @@ service AuthFabric {
   // the same confirmation while pending succeeds. This neither enables the account nor applies the role.
   // See docs/product-consent-v1.md for binding, retry and callback requirements.
   rpc ConfirmProductConsent(ConfirmProductConsentRequest) returns (ConfirmProductConsentResponse);
+
+  // Cloud runtime only, read-only (WDY-4587). Call only when GetCapabilities advertises
+  // wendyauth.v1.AuthFabric/GetTenantEntitlements. Cloud refreshes its mirror on a hint,
+  // at backfill and during periodic reconciliation. It enforces from that mirror.
+  // Return a generic PERMISSION_DENIED for a malformed, unknown or out-of-scope tenant UUID
+  // or the system realm. Return only aggregate usage and staff-set limits and switches.
+  rpc GetTenantEntitlements(GetTenantEntitlementsRequest) returns (GetTenantEntitlementsResponse);
 }
 
 message GetCapabilitiesRequest {
@@ -107,6 +114,50 @@ message RealmGroup {
   string description = 3;
   RealmGroupSource source = 4;
   string connection_name = 5; // optional display name for a federated source
+}
+
+message GetTenantEntitlementsRequest {
+  string correlation_id = 1;        // threaded end-to-end
+  string tenant_uuid    = 2;        // the realm's immutable tenant UUID
+}
+
+// One snapshot. Include all three messages even for a tenant with no overrides.
+// In that case the limits and switches are empty and usage still reports both counts.
+message GetTenantEntitlementsResponse {
+  TenantLimits    limits            = 1;
+  TenantSwitches  switches          = 2;
+  TenantAuthUsage usage             = 3;
+  int64           as_of_unix_micros = 4; // auth DB time the read started; apply only if newer
+}
+
+// An unset limit is unlimited. Zero permits no additions. Refuse additions at or above
+// capacity and any addition that would exceed it. Lowering a limit removes nothing.
+message TenantLimits {
+  optional uint32 users                  = 1; // TenantAuthUsage.users
+  optional uint32 service_accounts       = 2; // TenantAuthUsage.service_accounts
+  optional uint32 devices                = 3; // every enrolled device, online or offline
+  optional uint32 sites                  = 4;
+  // Count each retained blob's encrypted bytes once per tenant. Deleting the last release
+  // that references it frees capacity. At capacity refuse all uploads and keep serving pulls.
+  optional uint64 registry_storage_bytes = 5;
+}
+
+// Unset means enabled. False blocks new use until re-enabled. Keep stored data
+// and let existing sessions expire normally.
+message TenantSwitches {
+  optional bool private_app_registry = 1; // Wendy-hosted uploads only, pulls stay available
+  optional bool wendy_tunnel         = 2; // new sessions, including Lite, Cloud and STUN/TURN
+  optional bool wendy_net            = 3; // mesh roster access
+  optional bool wendy_data           = 4; // telemetry and episode ingestion
+}
+
+message TenantAuthUsage {
+  // Active human members (including owners and guests) plus pending invitations.
+  // Exclude suspended members. Federated users count on first sign-in.
+  uint32 users            = 1;
+  // Active tenant service accounts, including third-party product accounts.
+  // Wendy-native product accounts consume no capacity. No service account counts as a user.
+  uint32 service_accounts = 2;
 }
 
 enum RealmMemberStatus {
