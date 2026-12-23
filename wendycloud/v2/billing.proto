@@ -81,10 +81,12 @@ enum UsageMetric {
   USAGE_METRIC_UNSPECIFIED = 0;
   // Compute devices in the organization: every enrolled device, online or not.
   USAGE_METRIC_DEVICES = 1;
-  // Organization memberships. Superseded by USAGE_METRIC_USERS, which carries the users limit.
+  // Organization memberships. Superseded by USAGE_METRIC_USERS for the assigned human seat limit.
   USAGE_METRIC_MEMBERS = 2;
-  // Active human members plus pending invitations, as wendy-auth counts them (Owner and external
-  // members count, suspended do not). Service accounts are not users.
+  // Assigned human seats in this organization, including seats held by suspended members.
+  // An invitation or membership alone consumes no seat. Service accounts are counted separately.
+  // A seat explicitly assigned with an invitation counts from assignment through
+  // acceptance as one seat. The first owner of a new organization gets a seat automatically.
   USAGE_METRIC_USERS = 3;
   // Active tenant service accounts, excluding Wendy-native product accounts.
   USAGE_METRIC_SERVICE_ACCOUNTS = 4;
