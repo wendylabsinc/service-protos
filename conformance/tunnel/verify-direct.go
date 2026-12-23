@@ -136,8 +136,42 @@ func openPeer(role object, secret *ecdh.PrivateKey, info, aad []byte) ([]byte, e
 	return receiver.Open(aad, sealed)
 }
 
+func checkTiming(v object) {
+	cases := child(v, "timing_cases")
+	blocked := child(cases, "staggered_acceptances_with_blocked_udp")
+	admitted := field[float64](blocked, "pair_admitted_at_ms")
+	verified := max(field[float64](blocked, "caller_proof_verified_at_ms"), field[float64](blocked, "agent_proof_verified_at_ms"))
+	callerSend := field[float64](blocked, "caller_acceptance_send_started_at_ms")
+	agentSend := field[float64](blocked, "agent_acceptance_send_started_at_ms")
+	callerAccept := field[float64](blocked, "caller_acceptance_delivered_at_ms")
+	agentAccept := field[float64](blocked, "agent_acceptance_delivered_at_ms")
+	check(verified <= admitted && admitted < min(callerSend, agentSend), "proofs gate admission and the timer starts before either acceptance is sent")
+	check(callerSend <= callerAccept && agentSend <= agentAccept, "acceptances are sent before delivery")
+	check(admitted == field[float64](blocked, "credential_active_from_ms"), "credentials activate at admission")
+	check(admitted+1000 == field[float64](blocked, "stun_cutoff_at_ms"), "STUN cutoff measured from attempt start")
+	decision := admitted + 3000
+	check(decision < field[float64](blocked, "signed_relay_exp_at_ms"), "session still open at fallback deadline")
+	check(decision == field[float64](blocked, "expected_route_commit_at_ms") && field[string](blocked, "expected_route") == "relay", "blocked UDP selects relay at the attempt deadline")
+	check(max(decision, callerAccept) == field[float64](blocked, "expected_caller_decision_at_ms"), "caller receives relay decision without waiting for agent writer")
+	check(max(decision, agentAccept) == field[float64](blocked, "expected_agent_decision_at_ms"), "agent receives the relay decision after its acceptance")
+
+	expiry := child(cases, "direct_expires_before_join_closure")
+	signedExpiry := field[float64](expiry, "signed_relay_exp_at_ms")
+	joinClosed := field[float64](expiry, "join_closure_observed_at_ms")
+	check(signedExpiry < joinClosed && joinClosed < signedExpiry+field[float64](expiry, "grant_verification_tolerance_ms"), "join closure delayed within verifier tolerance")
+	quicClosed := min(signedExpiry, joinClosed)
+	check(quicClosed == field[float64](expiry, "expected_quic_closed_at_ms"), "QUIC closes at the signed expiry independently of join closure")
+	selected := field[float64](expiry, "quic_selected_at_ms")
+	for _, value := range field[[]any](expiry, "frames") {
+		frame := object(value.(map[string]any))
+		at := field[float64](frame, "at_ms")
+		check((selected <= at && at < quicClosed) == field[bool](frame, "expected_forwarded"), "direct forwarding at signed expiry boundary")
+	}
+}
+
 func main() {
 	v := load("direct-vectors-v1.json")
+	checkTiming(v)
 	base := load(field[string](v, "session_grant_fixture"))
 	session := child(child(base, "cloud_artifacts"), "session")
 	claims := child(session, "claims")
@@ -235,5 +269,5 @@ func main() {
 	frame := bytesField(3, append(flow, bytesField(3, payload)...))
 	record := append(binary.BigEndian.AppendUint32(nil, uint32(len(frame))), frame...)
 	check(len(frame) == int(field[float64](udp, "frame_length")) && bytes.Equal(digest(record), unhex(udp, "record_sha256_hex")), "max UDP record")
-	fmt.Println("Verified direct authorization, both proof/envelope encodings, STUN, QUIC binding inputs, and max UDP record")
+	fmt.Println("Verified direct authorization, both proof/envelope encodings, STUN, QUIC binding inputs, max UDP record, and timing cases")
 }

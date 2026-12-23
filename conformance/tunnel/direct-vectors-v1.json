@@ -116,6 +116,36 @@
       "expected": "report failure without sending application frames"
     }
   ],
+  "timing_cases": {
+    "staggered_acceptances_with_blocked_udp": {
+      "caller_proof_verified_at_ms": 25,
+      "agent_proof_verified_at_ms": 100,
+      "pair_admitted_at_ms": 100,
+      "caller_acceptance_send_started_at_ms": 120,
+      "agent_acceptance_send_started_at_ms": 500,
+      "caller_acceptance_delivered_at_ms": 600,
+      "agent_acceptance_delivered_at_ms": 3250,
+      "credential_active_from_ms": 100,
+      "stun_cutoff_at_ms": 1100,
+      "signed_relay_exp_at_ms": 10000,
+      "expected_route": "relay",
+      "expected_route_commit_at_ms": 3100,
+      "expected_caller_decision_at_ms": 3100,
+      "expected_agent_decision_at_ms": 3250
+    },
+    "direct_expires_before_join_closure": {
+      "quic_selected_at_ms": 4200,
+      "signed_relay_exp_at_ms": 5000,
+      "join_closure_observed_at_ms": 7500,
+      "grant_verification_tolerance_ms": 60000,
+      "expected_quic_closed_at_ms": 5000,
+      "frames": [
+        {"at_ms": 4999, "expected_forwarded": true},
+        {"at_ms": 5000, "expected_forwarded": false},
+        {"at_ms": 5001, "expected_forwarded": false}
+      ]
+    }
+  },
   "route_cases": [
     {
       "events": [
@@ -169,9 +199,9 @@
     },
     {
       "events": [
-        "both accepts with direct start",
+        "pair admitted and direct timer armed before either acceptance is sent",
         "UDP blocked",
-        "3000ms elapsed",
+        "3000ms elapsed from attempt start",
         "late ready"
       ],
       "expected": "one relay decision to both joins, late status ignored"
@@ -201,9 +231,10 @@
     {
       "events": [
         "QUIC selected",
-        "either join closes or relay expiry is reached"
+        "signed relay expiry reached with both joins still open",
+        "join closure observed later"
       ],
-      "expected": "both joins and QUIC closed"
+      "expected": "QUIC and direct forwarding end at signed relay expiry"
     }
   ]
 }
