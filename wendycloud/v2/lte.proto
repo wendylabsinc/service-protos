@@ -106,10 +106,15 @@ service LteModemService {
   // Ends the binding. At accept, before the device hears of it, Cloud
   // revokes the write grant and refuses every later write and report for
   // intent_id, including queued offline writes and retries of accepted writes.
-  // It retains the last committed version and wraps for authorized recovery,
-  // even when a later binding starts. Status cannot advance this recovery
-  // pointer. Postbox-relayed verbatim, `x5c` only; held until the pull lists
-  // this method.
+  // Cloud retains one recovery copy per device: the last committed signed
+  // version, its signer proof and its matching approved wraps. This copy
+  // survives binding removal, a later binding and ordinary secret or app
+  // deletion. Ordinary deletion still removes the ordinary versions and
+  // wraps. Explicit wrap removal and recipient revocation still apply to
+  // retained access. The next accepted device write replaces the recovery
+  // copy atomically with its version and wraps. Status and failed writes
+  // leave the copy in place. Postbox-relayed verbatim, `x5c` only; held until
+  // the pull lists this method.
   // Gate: `device:lte-manage` on the device. NOT_FOUND unless intent_id is
   // the device's current binding.
   // JWS operation "wendycloud.v2.LteModemService/RemoveLteIntent", target.resource
@@ -133,7 +138,8 @@ service LteModemService {
   // `device:lte-credential-read`. Device viewers receive the signed report
   // and its chain. Recovery needs `device:lte-credential-read` on the device
   // AND a live, approved own wrap at the retained secret scope; the client
-  // opens it through GetMyWraps under the same gate.
+  // opens it through GetMyWraps with lte_recovery_device and recovery_secret
+  // under the same gate.
   rpc GetLteModem(GetLteModemRequest) returns (GetLteModemResponse);
 }
 
@@ -188,6 +194,13 @@ service DeviceLteService {
 // passwords and the report sequence stay otherwise. A queued report sealed
 // to the previous revision is discarded and the agent reports again at this
 // revision.
+// When the signed reader set changes, durably queue the latest confirmed
+// password for publication at the new revision, even if its old write was
+// acknowledged. Use a fresh ordinary secret version and key for exactly the
+// new approved readers. Publication leaves the password's confirming modem
+// generation and rotation state as they were. A stale acknowledgment cannot
+// clear the new work. With no confirmed password, wait for a confirmation.
+// Cloud keeps the previous recovery copy until the replacement write commits.
 message LteModemIntent {
   string organization_id = 1;
   // The target device's SPIFFE URI.

@@ -1,0 +1,63 @@
+[
+  {
+    "name": "remove-and-delete-secret-preserve-last-accepted-value-and-own-wrap",
+    "steps": [
+      {"op": "intent", "revision": 1, "readers": "reader-a reader-b", "expect": "ok"},
+      {"op": "write", "revision": 1, "scope": "v1/key1", "password": "confirmed-1", "wraps": "reader-a reader-b", "expect": "ok"},
+      {"op": "remove", "expect": "ok"},
+      {"op": "write", "revision": 1, "scope": "v2/key2", "password": "offline", "wraps": "reader-a reader-b", "expect": "denied"},
+      {"op": "delete_secret", "expect": "ok"},
+      {"op": "ordinary", "scope": "v1/key1", "key": "reader-a", "expect": ""},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-a", "expect": "confirmed-1"},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-c", "expect": ""},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-a", "deny_read": true, "expect": ""},
+      {"op": "recover", "scope": "v1/unmatched-key", "key": "reader-a", "expect": ""},
+      {"op": "revoke_key", "key": "reader-a", "expect": "ok"},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-a", "expect": ""},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-b", "expect": "confirmed-1"},
+      {"op": "remove_wrap", "scope": "v1/key1", "key": "reader-b", "expect": "ok"},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-b", "expect": ""}
+    ]
+  },
+  {
+    "name": "delete-app-preserves-recovery-after-removal-with-no-status-report",
+    "steps": [
+      {"op": "intent", "revision": 1, "readers": "reader-a", "expect": "ok"},
+      {"op": "write", "revision": 1, "scope": "v1/key1", "password": "confirmed-1", "wraps": "reader-a", "expect": "ok"},
+      {"op": "remove", "expect": "ok"},
+      {"op": "delete_app", "expect": "ok"},
+      {"op": "ordinary", "scope": "v1/key1", "key": "reader-a", "expect": ""},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-a", "expect": "confirmed-1"}
+    ]
+  },
+  {
+    "name": "reader-change-after-ack-republishes-same-confirmation-and-swaps-recovery-on-commit",
+    "steps": [
+      {"op": "intent", "revision": 1, "readers": "reader-a", "expect": "ok"},
+      {"op": "confirm", "password": "confirmed-1", "expect": "ok"},
+      {"op": "write", "revision": 1, "scope": "v1/key1", "password": "confirmed-1", "wraps": "reader-a", "expect": "ok"},
+      {"op": "ack", "revision": 1, "expect": "ok"},
+      {"op": "queued", "expect": ""},
+      {"op": "intent", "revision": 2, "readers": "reader-b reader-c", "expect": "ok"},
+      {"op": "ack", "revision": 1, "expect": "ok"},
+      {"op": "queued", "expect": "2 confirmed-1 reader-b reader-c"},
+      {"op": "write", "revision": 1, "scope": "v1/key1", "password": "confirmed-1", "wraps": "reader-a", "expect": "aborted"},
+      {"op": "write", "revision": 2, "scope": "v2/key2", "password": "confirmed-1", "wraps": "reader-b", "expect": "invalid"},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-a", "expect": "confirmed-1"},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-b", "expect": ""},
+      {"op": "write", "revision": 2, "scope": "v2/key2", "password": "confirmed-1", "wraps": "reader-b reader-c", "expect": "ok"},
+      {"op": "recover", "scope": "v1/key1", "key": "reader-a", "expect": ""},
+      {"op": "recover", "scope": "v2/key2", "key": "reader-a", "expect": ""},
+      {"op": "recover", "scope": "v2/key2", "key": "reader-b", "expect": "confirmed-1"},
+      {"op": "recover", "scope": "v2/key2", "key": "reader-c", "expect": "confirmed-1"}
+    ]
+  },
+  {
+    "name": "reader-change-without-confirmation-queues-no-secret",
+    "steps": [
+      {"op": "intent", "revision": 1, "readers": "reader-a", "expect": "ok"},
+      {"op": "intent", "revision": 2, "readers": "reader-b", "expect": "ok"},
+      {"op": "queued", "expect": ""}
+    ]
+  }
+]

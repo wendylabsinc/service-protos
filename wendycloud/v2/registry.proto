@@ -350,6 +350,13 @@ service ArtifactRegistryService {
   // With scope unset it lists every wrap the caller holds, paged, optionally
   // narrowed to one app: what a session passes on when it approves another
   // session, or when its member unlocks a whole app for someone (WDY-4375).
+  // With lte_recovery_device set, reads only that device's retained recovery
+  // version. Require `device:lte-credential-read` on that device and a live
+  // approved own wrap for the requested recipient_key_id. Return that one
+  // wrap and SignedSecretVersion, or an empty response when the scope no
+  // longer matches or the caller lacks access. This lookup survives ordinary
+  // secret and app deletion. Retained copies stay out of ordinary reads,
+  // listings, assignments and wrap grants.
   rpc GetMyWraps(GetMyWrapsRequest) returns (GetMyWrapsResponse);
   // What the registry stores for one organization (apps and deployments spec
   // 6.8, G7): each release's artifact with its size, who published it and
@@ -808,6 +815,10 @@ message GetMyWrapsRequest {
   int32 page_size = 5;
   // next_page_token of the previous page; empty = the first page.
   string page_token = 6;
+  // Recovery only: the device SPIFFE URI from GetLteModem. Requires a
+  // recipient_key_id and the exact recovery_secret scope (including key_id)
+  // returned by that RPC. Uses the caller's verified organization.
+  string lte_recovery_device = 7;
 }
 
 // Why the calling session holds no wrap for one item (WDY-4375), so the
@@ -940,8 +951,9 @@ service DeviceSecretService {
 
   // Cloud locks and checks the current operator-authorized write grant and
   // device/app association in the same transaction that stores the ordinary
-  // app secret version, wraps, and any recovery reference. Revoked or unknown
-  // grants and mismatched devices, tenants, apps or names are PERMISSION_DENIED.
+  // app secret version, wraps, and any retained recovery copy. Revoked or
+  // unknown grants and mismatched devices, tenants, apps or names are
+  // PERMISSION_DENIED.
   // An old revision of the current grant, a changed recipient set, or a stale
   // version is ABORTED. Retry after applying the current setup or reading the
   // version, as appropriate. The grant confers no release, deployment,
@@ -987,7 +999,8 @@ message SetDeviceSecretRequest {
   // signed grant. The tuple (recipient, recipient_key_id) and scope/key_id
   // must match that grant and value. The device verifies the signed grant
   // before making any wrap. Cloud checks that the sessions still qualify on
-  // commit. A device or custodian wrap is INVALID_ARGUMENT.
+  // commit. A wrap set that differs from the signed grant, or any device or
+  // custodian wrap, is INVALID_ARGUMENT.
   repeated KeyWrap wraps = 3;
 }
 
