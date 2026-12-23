@@ -281,16 +281,15 @@ message GetAgentVersionResponse {
     // agent supervisor. Absent when no supervisor started this agent (older
     // images, generic Linux, macOS).
     optional AgentSupervision supervision = 30;
-    // Build label the WendyOS Builder stamped into the running image, from the
-    // "Build:" line of /etc/issue. os_version names only the release an image
-    // is based on, which a release, a nightly and a pull-request image share;
-    // this tells them apart: "pr-<N>" for an image built from Builder pull
-    // request N (e.g. "pr-343"), "nightly-<YYYYMMDD>T<HHMMSS>" (UTC) for a
-    // nightly, and the release version itself (e.g. "0.21.0") for a release
-    // and for an image built outside CI. At most 64 printable ASCII
-    // characters, without spaces. Absent on hosts that are not WendyOS, on
-    // images without a readable stamp (WendyOS before 0.17.0), and on agents
-    // predating this field.
+    // Build label the WendyOS Builder stamped into the running image.
+    // os_version names only the release an image is based on, which a release,
+    // a nightly and a pull-request image share; this tells them apart: "pr-<N>"
+    // for an image built from Builder pull request N (e.g. "pr-343"),
+    // "nightly-<YYYYMMDD>T<HHMMSS>" (UTC) for a nightly, and the release version
+    // itself (e.g. "0.21.0") for a release and for an image built outside CI.
+    // At most 64 printable ASCII characters, without spaces. Absent on hosts
+    // that are not WendyOS, on images without a readable stamp (WendyOS before
+    // 0.17.0), and on agents predating this field.
     optional string os_build = 31;
     // Builder commit the running WendyOS image was built from, from
     // /usr/lib/wendyos/commit: the full Git hash in lower-case hexadecimal.
@@ -678,6 +677,10 @@ message OSUpdateEngineStatus {
         string retries = 7;
         // Free-form platform note about the slot.
         string note = 8;
+        // The slot image's os-release BUILD_ID, in the format of
+        // GetAgentVersionResponse.os_build; it tells apart builds that share
+        // distro. Empty when unknown.
+        string build_id = 9;
     }
     repeated Slot slots = 3;
 
