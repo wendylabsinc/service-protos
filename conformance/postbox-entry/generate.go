@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -363,16 +364,19 @@ func main() {
 	// SignedSecretVersion: set_request 1 (SignedRequest: payload 1,
 	// payload_type 2, signature 3), chain_der 2. SetSecretRequest:
 	// organization_id 1, value 2 (SealedSecret).
-	setResource := "org/" + tenant + "/app/" + appID // Pending Cloud agreement (WDY-4391); not a normative resource.
-	setSecret := func(k detSigner, leaf *cert, value []byte, nonce string) []byte {
+	setResource := "org/" + tenant + "/app/" + appID // WDY-4391
+	setSecretFor := func(k detSigner, leaf *cert, value []byte, nonce, audience, resource string) []byte {
 		p := cat(pbBytes(1, []byte(tenant)), pbBytes(2, value))
 		body := sha256.Sum256(p)
 		j := sign(k, leaf, map[string]any{
-			"aud": aud, "body_sha256": b64u(body[:]), "correlation_id": "2d6f0a4c-8e1b-4c5d-9a3f-7b1e5c9d3a60",
+			"aud": audience, "body_sha256": b64u(body[:]), "correlation_id": "2d6f0a4c-8e1b-4c5d-9a3f-7b1e5c9d3a60",
 			"expiry": iat + 30, "iat": iat, "nonce": nonce, "operation": "wendycloud.v2.ArtifactRegistryService/SetSecret",
-			"target": map[string]any{"tenant": tenant, "resource": setResource},
+			"target": map[string]any{"tenant": tenant, "resource": resource},
 		})
 		return cat(pbBytes(1, p), pbBytes(2, []byte("wendycloud.v2.SetSecretRequest")), pbBytes(3, []byte(j)))
+	}
+	setSecret := func(k detSigner, leaf *cert, value []byte, nonce string) []byte {
+		return setSecretFor(k, leaf, value, nonce, aud, setResource)
 	}
 	ssv := func(sr []byte, chain ...*cert) string {
 		m := pbBytes(1, sr)
@@ -419,6 +423,36 @@ func main() {
 			"the signed request is real, but the caller's wrap opens to a key Cloud chose: its SHA-256 is not the signed secret_key_id"),
 		readback("secret-readback-ciphertext-tampered-invalid", ssv(tamperedSet, operatorCA, orgCA), key1, "invalid", "body_sha256",
 			"one bit of the signed SealedSecret.ciphertext flipped after signing"),
+		readback("secret-readback-wrong-audience-invalid", ssv(setSecretFor(opKey, opLeaf, value, "b4e8c2a6-7d1f-4b3e-8a5c-0f6d2b9e4a13", "https://broker.other-environment.example/broker", setResource), operatorCA, orgCA), key1, "invalid", "audience",
+			"the signature, chain and payload are valid, but aud is another environment's broker"),
+	}
+	for _, wrong := range []struct{ name, resource, nonce string }{
+		{"missing-app", "org/" + tenant, "c6a0e4d8-9f3b-4d5a-ac7e-2b8f4d1a6c35"},
+		{"wrong-app", "org/" + tenant + "/app/11111111-1111-4111-8111-111111111111", "d8c2a6f0-1b5d-4f7c-8e9a-4d0b6f3c8e57"},
+		{"wrong-organization", "org/" + otherTenant + "/app/" + appID, "eae4c8b2-3d7f-4a9e-a0bc-6f2d8b5e0a79"},
+		{"upper-case-organization", "org/" + strings.ToUpper(tenant) + "/app/" + appID, "fcb6ead4-5f91-4cb0-82de-814fad702c9b"},
+	} {
+		readbackVectors = append(readbackVectors, readback("secret-readback-resource-"+wrong.name+"-invalid",
+			ssv(setSecretFor(opKey, opLeaf, value, wrong.nonce, aud, wrong.resource), operatorCA, orgCA), key1, "invalid", "resource",
+			"the signature, chain and payload are valid, but target.resource is not org/<organization_id>/app/<value.app_id> with the canonical lower-case organization UUID and the exact app_id"))
+	}
+	// An app id is exact text, not a UUID; a legacy one may hold upper case
+	// and is never case-folded.
+	for _, app := range []struct{ name, id, resourceID, nonce, expect, refusal, reason string }{
+		{"app-id-text-valid", "com.example.app", "com.example.app", "0d7f3b95-6ea2-4dc1-93ef-9250bde81d3e", "valid", "", ""},
+		{"app-id-legacy-case-valid", "com.Example.App", "com.Example.App", "1e804ca6-7fb3-4ed2-a4f0-a361cef92e4f", "valid", "", ""},
+		{"app-id-case-folded-invalid", "com.Example.App", "com.example.app", "2f915db7-80c4-4fe3-b501-b472df0a3f50", "invalid", "resource",
+			"the signature, chain and payload are valid, but target.resource carries the app_id folded to lower case, not its exact text"},
+	} {
+		nonce := seed("wendy-postbox-entry-vector-secret-nonce-" + app.id + "-2026-12")[:12]
+		ct := must(cipher.NewGCM(must(aes.NewCipher(secretKey)))).Seal(nil, nonce, []byte(secretValue), secretAAD(tenant, app.id, secretName, 1, secretKeyID))
+		appValue := cat(pbBytes(1, []byte(app.id)), pbBytes(2, []byte(secretName)), pbVarint(3, 1), pbBytes(4, []byte(secretKeyID)), pbBytes(5, nonce), pbBytes(6, ct))
+		v := readback("secret-readback-"+app.name, ssv(setSecretFor(opKey, opLeaf, appValue, app.nonce, aud, "org/"+tenant+"/app/"+app.resourceID), operatorCA, orgCA), key1, app.expect, app.refusal, app.reason)
+		v["scope"] = app.id + "/" + secretName + "/1"
+		if app.expect == "valid" {
+			v["expected_sealed_secret_b64"] = b64(appValue)
+		}
+		readbackVectors = append(readbackVectors, v)
 	}
 
 	writeJSON(path, map[string]any{

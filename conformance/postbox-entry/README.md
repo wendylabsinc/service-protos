@@ -229,21 +229,22 @@ before it wraps the secret key onward or places the value in a
 covered by the `key_wrap` vectors). The client pins
 `platform_root_cert_der_b64`; its tenant CA is `org_ca_cert_der_b64`.
 Checks, in order: the
-JWS with its `x5c` leaf, payload type, operation and `body_sha256`; the leaf
+JWS with its `x5c` leaf, payload type and operation; `aud` is the caller's
+environment's broker audience, here the file's `aud` (`audience`);
+`body_sha256`; the leaf
 through `chain_der` to the pinned root at the signed `iat` (`chain`); the
 tenant CA, leaf tenant, `target.tenant` and `organization_id` are the caller's
 (`tenant`); the signed `SealedSecret`
 names the requested app, name and version (`scope`); its `secret_key_id`
-equals `scope_key_id` and SHA-256 of the opened key (`key_id`); the value opens
-under the secret seal AAD (`ciphertext`). The valid vector's
+equals `scope_key_id` and SHA-256 of the opened key (`key_id`);
+`target.resource` is `org/<organization_id>/app/<value.app_id>`, rebuilt by the
+client with the exact `app_id` text and compared byte for byte (`resource`); the value opens
+under the secret seal AAD (`ciphertext`). A valid vector's
 `expected_sealed_secret_b64` is the value placed in the assignment, byte-equal
-to the signed one and to `assign-with-secret-valid`'s. `target.resource` is a
-placeholder the readback check does not read. Service-protos delegates this
-value to Cloud's per-method signing rules, and Cloud has no SetSecret rule
-or implementation yet. [WDY-4391](https://linear.app/wendylabsinc/issue/WDY-4391)
-tracks agreement, resource/audience checks and regenerated readback vectors.
-The placeholder is not a production signing rule; this remains a readiness
-blocker for the secrets contract.
+to the signed one (for `secret-readback-valid`, also to
+`assign-with-secret-valid`'s). The resource
+and audience rule:
+[SetSecret resource](../reqsig/README.md#setsecret-resource-wdy-4391).
 
 | name | expect (`refusal`) |
 |---|---|
@@ -254,6 +255,14 @@ blocker for the secrets contract.
 | `secret-readback-wrong-name-invalid` | `scope`: a real signed request for another secret name |
 | `secret-readback-key-mismatch-invalid` | `key_id`: the caller's wrap opens to a key Cloud chose |
 | `secret-readback-ciphertext-tampered-invalid` | `body_sha256`: one bit of the signed ciphertext flipped |
+| `secret-readback-wrong-audience-invalid` | `audience`: valid signature, but for another environment's broker |
+| `secret-readback-resource-missing-app-invalid` | `resource`: valid signature, but the resource names only the organization |
+| `secret-readback-resource-wrong-app-invalid` | `resource`: valid signature, but the resource names another app |
+| `secret-readback-resource-wrong-organization-invalid` | `resource`: valid signature, but the resource names another organization |
+| `secret-readback-resource-upper-case-organization-invalid` | `resource`: valid signature and the right ids, but the organization UUID is in upper case |
+| `secret-readback-app-id-text-valid` | valid: the app id is `com.example.app`, not a UUID |
+| `secret-readback-app-id-legacy-case-valid` | valid: a legacy app id with upper case, `com.Example.App`, signed as it is |
+| `secret-readback-app-id-case-folded-invalid` | `resource`: valid signature, but the resource carries that app id folded to lower case |
 
 Generation: `go run conformance/postbox-entry/generate.go conformance` (Go 1.27,
 standard library). Every key is ML-DSA-65 from `SHA-256(<label>)` and every

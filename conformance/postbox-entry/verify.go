@@ -334,6 +334,9 @@ func checkReadback(top, v map[string]any) error {
 	if string(sr[2]) != "wendycloud.v2.SetSecretRequest" || claims["operation"] != "wendycloud.v2.ArtifactRegistryService/SetSecret" {
 		return errors.New("claims")
 	}
+	if claims["aud"] != top["aud"] {
+		return refusal("audience")
+	}
 	body := sha256.Sum256(sr[1])
 	if claims["body_sha256"] != base64.RawURLEncoding.EncodeToString(body[:]) {
 		return refusal("body_sha256")
@@ -374,6 +377,11 @@ func checkReadback(top, v map[string]any) error {
 	key, _ := hex.DecodeString(v["opened_key_hex"].(string))
 	if string(sv[4]) != v["scope_key_id"] || string(sv[4]) != fmt.Sprintf("%x", sha256.Sum256(key)) {
 		return refusal("key_id")
+	}
+	// Built from the caller's organization and the requested app (both
+	// checked against the payload above), compared byte for byte.
+	if target["resource"] != "org/"+org+"/app/"+string(sv[1]) {
+		return refusal("resource")
 	}
 	gcm := must(cipher.NewGCM(must(aes.NewCipher(key))))
 	if _, err := gcm.Open(nil, sv[5], sv[6], lp([]byte("wendy-secret-seal-v1"), org, string(sv[1]), string(sv[2]), version, string(sv[4]))); err != nil {
