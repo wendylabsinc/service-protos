@@ -589,6 +589,8 @@ message UpdateOSRequest {
     string artifact_url = 1;
     // Optional. Empty/'auto' selects the wendyos-update engine; 'wendyos'/'wendyos-update' force it. Retained for wire compatibility.
     string updater_backend = 2;
+    // Explicitly accept an update that may leave driver add-ons unavailable.
+    bool allow_driver_loss = 3;
 }
 
 // Response message for OS update progress
