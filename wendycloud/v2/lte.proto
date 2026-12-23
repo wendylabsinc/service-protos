@@ -128,7 +128,7 @@ service LteModemService {
   // alike. state, inventory, modem_state and observed_at are returned under
   // the gate: everyone who can see the device sees setup failures and when
   // the device last reported (sem 2026-12-21). The other
-  // binding fields (intent_id, revision, reader_key_ids, removed_at,
+  // binding fields (intent_id, revision, reader_key_ids, secret_write, removed_at,
   // revoked_reader_key_ids) need `device:lte-manage` or
   // `device:lte-credential-read`. Device viewers receive the signed report
   // and its chain. Recovery needs `device:lte-credential-read` on the device
@@ -412,6 +412,10 @@ message GetLteModemResponse {
   // if the device lost connectivity before sending the corresponding report.
   // Returned only under the recovery read permission and live own-wrap gate.
   WrapScope recovery_secret = 14;
+  // The accepted app and secret name of the current binding. The signing
+  // client copies both into every revision. Unset without a current grant
+  // or the permission required for reader_key_ids.
+  DeviceSecretWriteGrant secret_write = 15;
 }
 
 enum LteBindingState {
