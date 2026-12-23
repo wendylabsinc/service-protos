@@ -75,6 +75,7 @@ message ListRealmMembersResponse {
 }
 
 // One member of the requested realm. Pending (unaccepted) invitations are never returned.
+// Unseated and suspended members remain in the roster.
 message RealmMember {
   string            sub                          = 1; // global account sub
   RealmMemberStatus status                       = 2;
@@ -84,11 +85,11 @@ message RealmMember {
   string            email                        = 6;
   bool              email_verified               = 7;
   string            name                         = 8;
-  // Exactly the names the member's next access token carries in its `groups` claim.
+  // If issued, the member's next access token carries exactly these names in its `groups` claim.
   repeated RealmMemberGroup groups               = 9;
   // True for the realm's one Owner (sem 2026-11-22 23:31: one Owner, kept in wendy-auth; cloud copies
-  // it). At most one member of a realm is true; none while the realm has no Owner. A suspended Owner
-  // stays true. Filled only by a server whose GetCapabilities lists "wendyauth.v1.RealmMember.owner";
+  // it). At most one member of a realm is true; none while the realm has no Owner. A suspended or
+  // unseated Owner stays true. Filled only if GetCapabilities lists "wendyauth.v1.RealmMember.owner";
   // from any other server false means "not known", and the caller must not act on it.
   bool owner                                     = 10;
 }
@@ -133,7 +134,7 @@ message GetTenantEntitlementsResponse {
 // An unset limit is unlimited. Zero permits no additions. Refuse additions at or above
 // capacity and any addition that would exceed it. Lowering a limit removes nothing.
 message TenantLimits {
-  optional uint32 users                  = 1; // TenantAuthUsage.users
+  optional uint32 users                  = 1; // Maximum assigned human seats (TenantAuthUsage.users)
   optional uint32 service_accounts       = 2; // TenantAuthUsage.service_accounts
   optional uint32 devices                = 3; // every enrolled device, online or offline
   optional uint32 sites                  = 4;
@@ -152,18 +153,24 @@ message TenantSwitches {
 }
 
 message TenantAuthUsage {
-  // Active human members (including owners and guests) plus pending invitations.
-  // Exclude suspended members. Federated users count on first sign-in.
+  // Assigned human seats in this organization, including seats held by suspended
+  // members, owners and guests. An invitation or membership alone consumes no seat.
+  // A seat explicitly assigned with an invitation counts from assignment through
+  // acceptance as one seat. The first owner of a new organization gets a seat automatically.
   uint32 users            = 1;
   // Active tenant service accounts, including third-party product accounts.
   // Wendy-native product accounts consume no capacity. No service account counts as a user.
   uint32 service_accounts = 2;
 }
 
+// Access eligibility requires ACTIVE. Unspecified and unknown values fail closed.
 enum RealmMemberStatus {
   REALM_MEMBER_STATUS_UNSPECIFIED = 0;
   REALM_MEMBER_STATUS_ACTIVE      = 1;
-  REALM_MEMBER_STATUS_SUSPENDED   = 2; // membership suspended here, or the account disabled
+  // Membership suspended here or the account disabled. Takes precedence over seat status.
+  REALM_MEMBER_STATUS_SUSPENDED   = 2;
+  // Otherwise active human member with no assigned seat in this realm.
+  REALM_MEMBER_STATUS_UNSEATED    = 3;
 }
 
 enum RealmMemberKind {
