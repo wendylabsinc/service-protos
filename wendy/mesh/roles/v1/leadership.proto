@@ -1,0 +1,21 @@
+syntax = "proto3";
+package wendy.mesh.roles.v1;
+
+option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/meshrolespb/v1;meshrolespb";
+
+// Bound to the authenticated same-tenant destination and an exact acquisition.
+// A reply to a different run or a superseded request cannot cause a handoff.
+message ConfirmRoleRequest {
+  string role = 1;
+  uint64 run = 2;
+}
+
+message ConfirmRoleResponse {
+  bool ready = 1;
+  // Computed from the holder's local monotonic clock.
+  bool established = 2;
+}
+
+service WendyLeadershipService {
+  rpc ConfirmRole(ConfirmRoleRequest) returns (ConfirmRoleResponse);
+}

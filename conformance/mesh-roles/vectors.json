@@ -1,0 +1,41 @@
+{
+  "tenant": "00000000000000000000000000000000",
+  "role": "example.worker.v1",
+  "rank": [
+    {
+      "device": "00000000000000000000000000000001",
+      "score": "63a5e687710d4ad04f3ba062b13e40d13bed282f75cf1ae2ac3b11fdd64997b8"
+    },
+    {
+      "device": "00000000000000000000000000000002",
+      "score": "d4ced8ce42867ab2dd8c33fd7e174ec270cfe9a5cba204bf2a2b04809a1061dd"
+    },
+    {
+      "device": "00000000000000000000000000000003",
+      "score": "6831d761ce7af0378cbc13a8642ed00f76ca273df6bcf6c596a2290a9b0fe936"
+    }
+  ],
+  "traces": [
+    {
+      "event": "new higher-ranked offer",
+      "holders": 1,
+      "action": "keep"
+    },
+    {
+      "event": "conflict with stale run",
+      "confirmed": false,
+      "action": "keep"
+    },
+    {
+      "event": "conflict with established holder",
+      "localEstablished": false,
+      "remoteEstablished": true,
+      "confirmed": true,
+      "action": "yield"
+    },
+    {
+      "event": "eligibility lost",
+      "action": "stop"
+    }
+  ]
+}
