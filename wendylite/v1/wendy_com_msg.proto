@@ -1,5 +1,6 @@
 syntax = "proto3";
 
+import "wendy/mesh/roles/v1/leadership.proto";
 import "wendylite/v1/sensorlink.proto";
 
 // Protocol version, exchanged in the handshake. The major number must match
@@ -407,6 +408,7 @@ message WendyComCommand {
         WendyComHostedCompanionOtaBeginParams hosted_companion_ota_begin = 29;
         WendyComHostedCompanionOtaWriteParams hosted_companion_ota_write = 30;
         WendyComHostedCompanionOtaEndParams hosted_companion_ota_end = 31;
+        wendy.mesh.roles.v1.ConfirmRoleRequest confirm_role = 32;
     }
 }
 
@@ -450,6 +452,7 @@ message WendyComResponse {
         // own send and receive times, as wendylite.v1.Ping describes. A device
         // that answers a ping without this is an older one.
         wendylite.v1.Ping ping = 13;
+        wendy.mesh.roles.v1.ConfirmRoleResponse confirm_role = 14;
     }
 }
 
