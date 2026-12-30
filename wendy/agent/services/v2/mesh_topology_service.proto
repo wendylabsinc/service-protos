@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package wendy.agent.services.v2;
+
+import "wendy/mesh/topology/v1/topology.proto";
+
+option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/agentpb/v2;agentpbv2";
+
+// Viewer methods on any participating device. GetLocalMeshTopology on
+// WendyLocalMeshAdminService retains its original local diagnostic meaning.
+// Every snapshot includes a complete Directory. No prior session or manifest
+// state is needed. Watch patches apply only to its last completed snapshot.
+service WendyMeshTopologyService {
+  rpc GetFullLocalMeshTopology(wendy.mesh.topology.v1.GetFullLocalMeshTopologyRequest) returns (wendy.mesh.topology.v1.TopologyFrame);
+  rpc WatchFullLocalMeshTopology(wendy.mesh.topology.v1.WatchFullLocalMeshTopologyRequest) returns (stream wendy.mesh.topology.v1.TopologyFrame);
+}

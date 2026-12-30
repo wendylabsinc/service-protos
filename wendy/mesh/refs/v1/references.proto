@@ -1,0 +1,23 @@
+syntax = "proto3";
+package wendy.mesh.refs.v1;
+
+option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/meshrefspb/v1;meshrefspb";
+
+// Inline definitions are scoped to one ordered RPC and sender direction.
+// An internal watch owns its connection. Append definitions before using
+// their handles and never reuse a handle for another endpoint.
+// External snapshots start a new self-contained table with the same encoding.
+// Assign endpoint references 1,2,... in batch order, devices before operators.
+// A device's full identity is reconstructed using the authenticated tenant.
+// Never use a reference as an authorisation credential.
+message Definitions {
+  // Consecutive 16-byte UUIDs. An all-zero UUID is still a device.
+  bytes device_uuids = 1;
+  repeated Operator operators = 2;
+}
+
+message Operator {
+  // Exact canonical principal suffix after the tenant's /operator/ prefix.
+  string principal_suffix = 1;
+  bytes installation_uuid = 2;
+}

@@ -1,5 +1,6 @@
 syntax = "proto3";
 
+import "wendy/mesh/topology/v1/topology.proto";
 import "wendy/mesh/roles/v1/leadership.proto";
 import "wendylite/v1/sensorlink.proto";
 
@@ -375,6 +376,21 @@ message WendyComBuildInfo {
 }
 
 // Command sent host -> device — the oneof variant identifies the command.
+message WendyComTopologyRequest {
+    // Internal reporters verify the collector. A watch is acknowledged before events.
+    oneof scope {
+        wendy.mesh.topology.v1.ReporterRequest direct = 1;
+        wendy.mesh.topology.v1.GetFullLocalMeshTopologyRequest full = 2;
+    }
+    bool watch = 3;
+}
+message WendyComTopologyCancel { uint32 request_id = 1; }
+message WendyComTopologyEvent {
+    uint32 request_id = 1;
+    wendy.mesh.topology.v1.TopologyFrame frame = 2;
+    // Terminal event has no frame.
+    WendyComResult result = 3;
+}
 message WendyComCommand {
     uint32 request_id = 1;
     oneof params {
@@ -409,6 +425,8 @@ message WendyComCommand {
         WendyComHostedCompanionOtaWriteParams hosted_companion_ota_write = 30;
         WendyComHostedCompanionOtaEndParams hosted_companion_ota_end = 31;
         wendy.mesh.roles.v1.ConfirmRoleRequest confirm_role = 32;
+        WendyComTopologyRequest mesh_topology = 33;
+        WendyComTopologyCancel mesh_topology_cancel = 34;
     }
 }
 
@@ -453,6 +471,7 @@ message WendyComResponse {
         // that answers a ping without this is an older one.
         wendylite.v1.Ping ping = 13;
         wendy.mesh.roles.v1.ConfirmRoleResponse confirm_role = 14;
+        wendy.mesh.topology.v1.TopologyFrame mesh_topology = 15;
     }
 }
 
@@ -463,6 +482,7 @@ message WendyComEvent {
         WendyComConsoleBegin console_begin = 2;
         WendyComConsoleData  console_data  = 3;
         WendyComConsoleEnd   console_end   = 4;
+        WendyComTopologyEvent mesh_topology = 5;
     }
 }
 

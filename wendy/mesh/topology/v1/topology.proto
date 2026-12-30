@@ -1,0 +1,121 @@
+syntax = "proto3";
+package wendy.mesh.topology.v1;
+
+import "wendy/mesh/refs/v1/references.proto";
+
+option go_package = "github.com/wendylabsinc/wendy/go/proto/gen/meshtopologypb/v1;meshtopologypb";
+
+// A unary response is one COMPLETE snapshot. A watch begins with one snapshot,
+// then sends only net changes on a reliable, ordered, lossless stream.
+// Internal refs live on the authenticated connection. Public refs and text
+// start afresh at every self-contained baseline. Directed link slots live only
+// in this watch, 1-based in row/add order, lowest free slot first.
+// Commit a baseline only at COMPLETE or END. A fresh COMPLETE or BEGIN
+// replaces any unfinished baseline after a relay reconnects. Merge chunks
+// in order, concatenating packed UUID bytes as well as repeated fields.
+// Apply each delta atomically in semantic order, never wire order.
+message TopologyFrame {
+  // Common singleton changes use one field tag and one unsigned varint.
+  // Apply removals, edits and additions in that order. No conflicting edits.
+  repeated uint32 drop_link = 1 [packed = false];
+  // (slot-1)*8 + cost code. Codes 0..6 are 64,128,256,512,1024,2048,4096.
+  repeated uint32 set_cost = 2 [packed = false];
+  // (source_ref * 8) + status. Status values below.
+  repeated uint32 set_status = 3 [packed = false];
+  // Forgets the source observation with all its outgoing links.
+  // This does not invalidate endpoint references or incoming observations.
+  repeated uint32 drop_reporter = 4 [packed = false];
+  // Packed triples [source_ref, target_ref, descriptor]. On direct-link RPCs
+  // omit source_ref and send pairs. Link slots are allocated implicitly.
+  repeated uint32 add = 5;
+  // Any non-table cost, as (slot-1)*65536 + exact uint16 cost.
+  repeated uint32 set_exact_cost = 6 [packed = false];
+
+  enum Snapshot {
+    SNAPSHOT_DELTA = 0;
+    SNAPSHOT_COMPLETE = 1;
+    SNAPSHOT_BEGIN = 2;
+    SNAPSHOT_CONTINUE = 3;
+    SNAPSHOT_END = 4;
+  }
+  Snapshot snapshot = 7;
+  // Snapshot rows: [source_ref, degree*8+status, (target_ref, descriptor)*].
+  // Status 0 current, 1 stale, 2 unavailable, 3 unsupported, 4 truncated.
+  // Direct-link RPCs have one authenticated source (ref 0), omitted in rows.
+  // Descriptor = cost_code*16 + carrier. Exact costs use code 7+cost (cost 1..65534).
+  // Carriers 0 unknown, 1 Wi-Fi, 2 BLE, 3 NAN, 4 ESP-NOW, 5 Ethernet,
+  // 6 TCP, 7 QUIC, 8 TLS stream, 9 Lite USB.
+  repeated uint32 rows = 8;
+  // Coverage beyond per-source status. Omission in a delta means unchanged.
+  optional bool partial = 9;
+  // Mandatory on external snapshots (once per logical baseline, chunkable).
+  // Omitted for internal links-only mode and graph-only deltas.
+  Directory directory = 10;
+  // Ordered inline definitions for internal calls only.
+  wendy.mesh.refs.v1.Definitions define = 11;
+  // Optional [source_ref, seconds_stale] pairs on initial stale observations.
+  // Subsequent ageing is local. Never tick ages over the wire.
+  repeated uint32 stale_age = 12;
+}
+
+// Viewer baselines are independently decodable. Process definitions and text
+// before details, then links. Later edits extend these tables, never renumber.
+// Only per-topology public metadata is included.
+message Directory {
+  // 16 bytes on baseline only. All principals use this authenticated tenant.
+  bytes tenant_uuid = 1;
+  wendy.mesh.refs.v1.Definitions endpoints = 2;
+  // Distinct UTF-8 values in order of first use, 1-based. ID zero means clear.
+  repeated string text = 3;
+  // Exactly one per newly defined endpoint, in assignment order.
+  repeated Detail initial = 4;
+  repeated DetailPatch patches = 5;
+  // Remove from view, retaining identity and detail for later reappearance.
+  repeated uint32 leave = 6;
+  repeated uint32 rejoin = 7;
+}
+
+// Every text-valued field indexes Directory.text, including full display name.
+// Only verified public manifest fields. A missing manifest is explicit.
+message Detail {
+  optional uint32 name = 1;
+  optional uint32 platform = 2;
+  optional uint32 agent_version = 3;
+  optional uint32 os = 4;
+  optional uint32 os_version = 5;
+  optional uint32 device_type = 6;
+  optional uint32 cpu_architecture = 7;
+  repeated uint32 add_caps = 8;
+  repeated uint32 remove_caps = 9;
+  optional bool unavailable = 10;
+}
+
+message DetailPatch {
+  uint32 endpoint = 1;
+  // Absent fields retain their value. Present zero clears a text binding.
+  Detail changed = 2;
+}
+
+message GetFullLocalMeshTopologyRequest {}
+message WatchFullLocalMeshTopologyRequest {}
+message CollectorRequest {
+  uint64 expected_run = 1;
+  // Entry devices with insufficient metadata can request the complete viewer
+  // projection directly. This mode uses snapshot-local references end to end.
+  bool include_directory = 2;
+}
+message ReporterRequest {
+  uint64 collector_run = 1;
+}
+
+// Terminal calls. The authenticated target must hold the expected ready run.
+service WendyTopologyCollectorService {
+  rpc GetGraph(CollectorRequest) returns (TopologyFrame);
+  rpc WatchGraph(CollectorRequest) returns (stream TopologyFrame);
+}
+
+// Direct observations only. Never recursively ask the mesh.
+service WendyTopologyReporterService {
+  rpc GetDirectLinks(ReporterRequest) returns (TopologyFrame);
+  rpc WatchDirectLinks(ReporterRequest) returns (stream TopologyFrame);
+}
