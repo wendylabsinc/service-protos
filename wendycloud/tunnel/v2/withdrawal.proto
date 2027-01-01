@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package wendycloud.tunnel.v2;
+
+import "wendyauth/v1/auth_service.proto";
+import "wendyauth/v1/envelope.proto";
+
+// Removal of one Cloud-issued v2 tunnel grant after Cloud verifies authoritative
+// pki-core revocation of the operator leaf used for its principal attestation.
+// This service MUST be registered only on a private §11 fabric listener. Both
+// methods require hop authentication and a deny-by-default method allowlist for
+// the Cloud API workload identity (GCP WI OIDC in managed deployments,
+// workload mTLS in self-hosted deployments). Registering this service on the
+// public relay listener or accepting server-auth TLS alone is forbidden.
+// Enable only once workload identity and KMS signing permissions are isolated
+// from the public relay workload and the private route is approved.
+service TunnelBrokerWithdrawalService {
+  // Connect-time §11.2 handshake. The broker advertises
+  // wendycloud.tunnel.v2.TunnelBrokerWithdrawalService/WithdrawSessionGrant
+  // with proto_version "1.0.0" only if it can apply withdrawals. Cloud uses
+  // the handshake on the private path to the exact owning incarnation before
+  // sending; absent or incompatible capability means no withdrawal applied.
+  rpc GetCapabilities(wendyauth.v1.GetCapabilitiesRequest) returns (wendyauth.v1.GetCapabilitiesResponse);
+
+  // Envelope.proto_version MUST be "1.0.0" and msg_type MUST be
+  // "tunnel.session_grant_withdrawal". Tenant MUST be empty (platform scope)
+  // and payload MUST be empty. Correlation_id MUST be the canonical lowercase
+  // UUID from the verified revocation flow and exactly match the signed claim.
+  // Signed_artifact is required. Its kind and the JWS protected typ are both
+  // exactly "tunnel-session-grant-withdrawal+jws". Value is the exact compact
+  // JWS (1..16384 ASCII bytes) specified below. Ignore unknown protobuf fields
+  // per §11.2. Reject invalid known Envelope fields before verifying the JWS.
+  // No operator, certificate, tenant, reason, target or service data may cross
+  // the broker boundary in the message, transport metadata, status or logs.
+  rpc WithdrawSessionGrant(wendyauth.v1.Envelope) returns (WithdrawSessionGrantResponse);
+}
+
+// Withdrawal JWS wire contract:
+//
+// * Use v2 Cloud-artifact compact JWS and canonical JSON encoding. Protected
+//   header has exactly alg="ML-DSA-65" (RFC 9964 pure, empty context), kid and
+//   typ. Require strict unpadded base64url and an exact canonical header and
+//   payload round trip. Broker pins the Cloud issuer and resolves kid only in
+//   the existing pinned, rotating Cloud grant JWKS. Sign through the existing
+//   v2 Cloud KMS grant key after restricting signing to the API workload.
+//   Verify this artifact separately from admissions: reject ES256, supplied
+//   keys and every other artifact purpose, even from the same Cloud key.
+// * Exact claims: iss, aud, iat, exp, jti, correlation_id, session_id,
+//   grant_sha256, grant_relay_exp. iss/aud are bounded to 512 bytes and kid,
+//   jti/session_id to 128 bytes, all nonempty and ASCII-control-free. aud is
+//   the one exact BrokerInstance boot-incarnation audience. session_id is the
+//   exact opaque original grant claim. grant_sha256 is unpadded base64url of
+//   SHA-256 over the exact ASCII compact session grant (43 characters).
+//   grant_relay_exp is the exact original signed relay_exp. The grant itself
+//   travels only via the existing admission flow. Credential linkage and PKI
+//   evidence stay on the Cloud side.
+// * iat, exp and grant_relay_exp are positive integer Unix seconds. Require
+//   0 < exp - iat <= 60 s, iat <= now + 60 s, now < exp + 60 s, and
+//   grant_relay_exp <= iat + 3600 s + 60 s (v2 maximum relay lifetime plus
+//   cross-machine skew). Reject arithmetic overflow. JWT validity bounds
+//   delivery only. The original grant's own deadlines still govern admission,
+//   relay and replay retention.
+// * Cloud interlocks durable grant binding and verified PKI revocation across
+//   replicas. Before sending CreateSession, it records the verified operator
+//   leaf binding and opaque grant coordinates, checking for a revocation that
+//   was already recorded. If revocation was recorded first, Cloud suppresses
+//   CreateSession. If the binding was recorded first, processing revocation
+//   durably queues withdrawal for that grant, even if CreateSession is in
+//   flight. Cloud retries pending cutoff against the owning incarnation. The
+//   random withdrawal jti is stable for that intent,
+//   as are all claims except iat/exp, which may be refreshed for retry. The
+//   revocation correlation id stays unchanged for audit and carries no
+//   authority or selection semantics.
+// * After authenticating both the workload and the artifact, serialize apply
+//   with reservation, endpoint proof admission and activation. For an existing
+//   session require exact session_id, grant digest and grant_relay_exp. A
+//   mismatch or conflicting reuse of the withdrawal jti fails with generic
+//   PERMISSION_DENIED without mutation. Reserve no session, consume no new
+//   grant or attestation replay entry, and never broaden authorization.
+// * For a matching grant before grant_relay_exp + 60 s, atomically establish a
+//   withdrawal barrier keyed by exact session id and grant digest, whether the
+//   session was waiting, active, terminal or not yet reserved. Deny a first
+//   CreateSession for that grant with FAILED_PRECONDITION before consuming
+//   either proof or queuing an offer. Preserve normal replay behavior for
+//   existing reservations, including a TERMINAL result for an otherwise valid
+//   exact retry. Never admit new joins or activate a withdrawn grant. A barrier
+//   has no effect on a different grant. Keep it and withdrawal dedup entries
+//   through grant_relay_exp + 60 s or any later existing replay retention for
+//   that grant. Preserve existing grant/attestation replay state. On exhaustion
+//   of the bounded barrier store, return RESOURCE_EXHAUSTED without applying a
+//   withdrawal that cannot be retained. No unexpired entries may be evicted.
+// * On application make the matching reservation terminal, suppress pending
+//   offers, release parked proofs, stop relay in both directions, discard
+//   pending frames and cancel blocked local writers. Acknowledge only after
+//   local shutdown is applied. Bytes already handed to the transport may
+//   still arrive, and effects at an endpoint may already have occurred. A
+//   concurrent or retried withdrawal produces the same application effect and
+//   waits for any ongoing local shutdown before acknowledging APPLIED. An
+//   exact duplicate with a live applied record returns APPLIED without
+//   re-running lookup or cutoff.
+// * At or after grant_relay_exp + 60 s return EXPIRED after validation, without
+//   creating a barrier or reporting a cutoff. A different boot incarnation
+//   refuses the audience before touching state. These outcomes, absent support,
+//   transport errors and receipt of the RPC do not establish application.
+// * Audit secret-free summaries only: correlation id, withdrawal jti, opaque
+//   session id, grant digest, boot audience, outcome and cutoff counters. Never
+//   record the raw artifact or transport credential.
+message WithdrawSessionGrantResponse {
+  // Echo of the validated withdrawal jti. Cloud checks it before recording a
+  // result against pending intent.
+  string jti = 1;
+  WithdrawalOutcome outcome = 2;
+  reserved 3 to 15;
+}
+
+enum WithdrawalOutcome {
+  WITHDRAWAL_OUTCOME_UNSPECIFIED = 0;
+  // Cutoff enforced locally, including an exact-grant barrier if no reservation
+  // existed. Also returned for repeats while the barrier is live.
+  WITHDRAWAL_OUTCOME_APPLIED = 1;
+  WITHDRAWAL_OUTCOME_EXPIRED = 2;
+}

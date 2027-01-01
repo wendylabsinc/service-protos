@@ -245,7 +245,8 @@ deployment, or any purpose beyond conformance testing.
 
 The authoritative contract is
 [`wendycloud/tunnel/v2/tunnel.proto`](../../wendycloud/tunnel/v2/tunnel.proto).
-It differs from v1 in exactly two lines: the package, and
+The original v2 admission contract differs from v1 in the package and
+the target identity type.
 
 ```
 string target_asset_id = 1;   // was int64
@@ -253,8 +254,8 @@ string target_asset_id = 1;   // was int64
 
 `assets.id` has been a `uuid` since Cloud migration 000073. A uuid does not fit
 in an int64 and no truncation preserves identity, so v1's field could not be
-filled at all. Every other message, field number, rule, and domain string above
-applies to v2 unchanged.
+filled at all. All other admission messages, field numbers, rules, and domain
+strings above continue to apply to v2.
 
 ### What v2 does not change
 
@@ -360,3 +361,61 @@ Implementations must test these invariants before sending or serving it:
   `SESSION_REFUSAL_REASON_UNSPECIFIED`.
 - A refusal grants nothing. A caller treats a refused session as one that was
   never admitted.
+
+## Operator certificate revocation (tunnel v2)
+
+[`withdrawal.proto`](../../wendycloud/tunnel/v2/withdrawal.proto) defines the
+private Cloud-to-broker grant withdrawal service. Implementations must test
+these cases before enabling either producer or receiver:
+
+- The public relay listener exposes neither withdrawal method. Private access
+  requires the allowlisted Cloud API workload identity on each method and the
+  configured transport audience. A relay/API-shared identity, server-auth TLS
+  alone, a different service, or stale or wrong-audience credentials fail
+  closed. The withdrawal request additionally needs its purpose-specific signed
+  artifact. Missing capability, an incompatible version, or `UNIMPLEMENTED`
+  leaves the pending cutoff undelivered. Enable production sending only after
+  the authorized private receiver is live in production.
+- Build the Envelope through production serialization. Reject a populated
+  tenant or payload, missing or wrong protocol version/message type/artifact
+  kind, and a missing, noncanonical or signed-claim-mismatched correlation UUID.
+  Reject malformed/oversize JWS, changed signature, wrong Cloud `iss` or `kid`,
+  unexpected claims (such as `sub` or a certificate), duplicate JSON members,
+  or an old boot `aud`. Re-sign wrong-type specimens with the same test key to
+  check that a valid admission token cannot withdraw and a withdrawal cannot
+  admit. Test exact skew, lifetime and relay-deadline boundaries and overflow.
+- Derive the target binding from `cloud_artifacts.session.compact_jws` in the
+  v2 vector above. `grant_sha256` must be
+  `i6rnRGTde2z3xyWl99JdMZCtzRv14y650pjKRJRNKY4`. The distinct valid signature
+  in `alternate_valid_compact_jws_same_claims` must produce
+  `J9V36MeaJR5IGD4__aF-P3q25XxKPZEcVmjkG2buppE` and fail to withdraw a
+  reservation for the first encoding. The ES256 fixture supplies exact grant
+  bytes for hashing. Use distinct test ML-DSA-65 signing material for valid
+  withdrawal specimens and run signature checks through the production verifier.
+- Race withdrawal with the first reservation, a parked endpoint and the
+  second proof's activation. When withdrawal wins before reservation, a late
+  valid `CreateSession` for the same grant creates no offer, session or replay
+  consumption. When the reservation wins, the broker terminates that session,
+  preserves its existing replay entries and reports `TERMINAL` for an otherwise
+  valid exact create retry. Reject conflicting grant and attestation reuse as
+  before. An unrelated valid v2 grant, v1 session or Lite session is unaffected.
+- With both relay directions active, block local writers and queue frames.
+  `APPLIED` follows local cutoff in both directions. No pending queue drains
+  after application. Account separately for bytes previously given to gRPC and
+  endpoint effects completed before cutoff. A late join or outstanding offer
+  cannot activate the withdrawn grant.
+- Drop an acknowledgement. Resend the exact artifact, then refresh `iat` and
+  `exp` under the same withdrawal `jti`. Each live retry yields `APPLIED`
+  without a repeated cutoff. A concurrent duplicate waits for local shutdown.
+  Reusing the withdrawal `jti` with another binding fails without mutation.
+  Fill the bounded withdrawal store, verify safe refusal without eviction,
+  then cross the retention boundary and check `EXPIRED` without a new barrier.
+  Restart the broker and verify that the old artifacts fail audience validation.
+- Deliver a verified revocation on one Cloud replica before another records
+  the binding and verify `CreateSession` is suppressed. Reverse the order while
+  `CreateSession` is in flight and verify durable withdrawal and retry after a
+  lost delivery. Match only the exact verified operator leaf, including its
+  tenant binding. An unrelated operator leaf, a device
+  or service-account leaf, and an unverified revocation trigger no withdrawal.
+  Check that request metadata, broker status and audit contain only approved
+  opaque references and never raw grants, revocation reasons or credentials.
